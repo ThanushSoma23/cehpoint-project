@@ -1,0 +1,36 @@
+# SentinelDesk Docker Compose Foundation (PLACEHOLDER ONLY - NOT YET RUNNABLE)
+#
+# Status:
+# - No Dockerfiles exist yet; raw python:3.11-slim / node:24-alpine images do not
+#   have backend or frontend dependencies installed, so `docker compose up` is not
+#   functional yet.
+# - `env_file` references `.env.example` as a temporary template placeholder, and
+#   the `frontend` bind mount does not yet isolate `/app/node_modules`.
+# - Dedicated Dockerfiles and runnable container packaging will be implemented later.
+
+services:
+  backend:
+    image: python:3.11-slim
+    container_name: sentineldesk-backend
+    working_dir: /app
+    env_file:
+      - .env.example
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend:/app
+      - ./data:/app/data
+      - ./reports:/app/reports
+    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+
+  frontend:
+    image: node:24-alpine
+    container_name: sentineldesk-frontend
+    working_dir: /app
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+    depends_on:
+      - backend
+    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]

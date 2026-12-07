@@ -1,0 +1,128 @@
+import { useState } from 'react'
+
+import type { SystemHealthResponse } from '../types/soc'
+import { SearchIcon } from './Icons'
+import type { NavPage } from './Sidebar'
+
+interface TopbarProps {
+  currentPage: NavPage
+  selectedAlertId: string | null
+  health: SystemHealthResponse | null
+  healthError: boolean
+  healthChecking: boolean
+  environmentLabel: string
+  onGlobalSearch: (term: string) => void
+}
+
+function getPageHeader(
+  currentPage: NavPage,
+  selectedAlertId: string | null,
+): { title: string; crumbs: string[] } {
+  switch (currentPage) {
+    case 'dashboard':
+      return { title: 'Dashboard', crumbs: ['SentinelDesk', 'Dashboard'] }
+    case 'alerts':
+      return { title: 'Alert Queue', crumbs: ['SentinelDesk', 'Alerts'] }
+    case 'alert-detail':
+      return {
+        title: 'Investigation Workspace',
+        crumbs: [
+          'SentinelDesk',
+          'Alerts',
+          selectedAlertId ? `${selectedAlertId.slice(0, 8)}...` : 'Detail',
+        ],
+      }
+    case 'health':
+      return { title: 'System Health', crumbs: ['SentinelDesk', 'System Health'] }
+  }
+}
+
+export function Topbar({
+  currentPage,
+  selectedAlertId,
+  health,
+  healthError,
+  healthChecking,
+  environmentLabel,
+  onGlobalSearch,
+}: TopbarProps) {
+  const [searchDraft, setSearchDraft] = useState('')
+  const { title, crumbs } = getPageHeader(currentPage, selectedAlertId)
+
+  const apiConnected = health?.status === 'ok' && !healthError
+  const dbConnected = health?.database === 'connected' && !healthError
+
+  const apiPillClass = healthChecking && !health
+    ? 'sys-pill--warn'
+    : apiConnected
+      ? 'sys-pill--ok'
+      : 'sys-pill--err'
+  const dbPillClass = healthChecking && !health
+    ? 'sys-pill--warn'
+    : dbConnected
+      ? 'sys-pill--ok'
+      : 'sys-pill--err'
+
+  const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    onGlobalSearch(searchDraft.trim())
+  }
+
+  return (
+    <header className="topbar">
+      <div className="topbar__left">
+        <div className="topbar__breadcrumb" aria-label="Breadcrumb">
+          {crumbs.map((crumb, idx) => (
+            <span key={`${crumb}-${idx}`}>
+              {idx > 0 && <span aria-hidden="true"> / </span>}
+              <span className={idx === crumbs.length - 1 ? 'topbar__crumb-active' : ''}>
+                {crumb}
+              </span>
+            </span>
+          ))}
+        </div>
+        <div className="topbar__title">{title}</div>
+      </div>
+
+      <div className="topbar__right">
+        <form className="topbar-search" role="search" onSubmit={handleSubmit}>
+          <SearchIcon />
+          <label htmlFor="global-alert-search" className="sr-only">
+            Search alerts by title, host, user, or IP
+          </label>
+          <input
+            id="global-alert-search"
+            type="search"
+            className="topbar-search__input"
+            placeholder="Search alerts (host, user, IP)..."
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
+          />
+        </form>
+
+        <div className="telemetry-pills">
+          <span className={`sys-pill ${apiPillClass}`} title="FastAPI backend status">
+            <span
+              className={`status-dot ${
+                healthChecking && !health
+                  ? 'status-dot--checking'
+                  : apiConnected
+                    ? 'status-dot--online'
+                    : 'status-dot--offline'
+              }`}
+            />
+            API: {healthChecking && !health ? 'Checking' : apiConnected ? 'Connected' : 'Offline'}
+          </span>
+
+          <span className={`sys-pill ${dbPillClass}`} title="SQLite database status">
+            DB: {healthChecking && !health ? 'Checking' : dbConnected ? 'Connected' : 'Unavailable'}
+          </span>
+
+          <span className="sys-pill" title="Active Vite runtime environment">
+            ENV: {environmentLabel}
+          </span>
+        </div>
+      </div>
+    </header>
+  )
+}

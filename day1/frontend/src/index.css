@@ -1,0 +1,94 @@
+:root {
+  --bg-main: #080c0b;
+  --bg-sidebar: #0b1110;
+  --bg-panel: #101817;
+  --bg-panel-alt: #151f1c;
+  --bg-input: #09100e;
+  --border: #26332e;
+  --border-strong: #32443d;
+
+  --green-primary: #00e676;
+  --green-secondary: #00c853;
+  --green-subtle: rgba(0, 230, 118, 0.1);
+  --green-border: rgba(0, 230, 118, 0.34);
+
+  --sev-high: #ff5252;
+  --sev-high-bg: rgba(255, 82, 82, 0.12);
+  --sev-high-border: rgba(255, 82, 82, 0.4);
+
+  --sev-medium: #ffb300;
+  --sev-medium-bg: rgba(255, 179, 0, 0.12);
+  --sev-medium-border: rgba(255, 179, 0, 0.38);
+
+  --sev-low: #29b6f6;
+  --sev-low-bg: rgba(41, 182, 246, 0.12);
+  --sev-low-border: rgba(41, 182, 246, 0.38);
+
+  --text-primary: #e8f0ec;
+  --text-secondary: #91a39a;
+  --text-muted: #63756c;
+
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-mono: ui-monospace, 'Cascadia Code', 'JetBrains Mono', Consolas, monospace;
+
+  color-scheme: dark;
+  font-family: var(--font-sans);
+  font-size: 13.5px;
+  line-height: 1.48;
+  color: var(--text-primary);
+  background-color: var(--bg-main);
+  -webkit-font-smoothing: antialiased;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
+  overflow-x: hidden;
+}
+
+h1,
+h2,
+h3,
+h4,
+p,
+dl,
+dt,
+dd {
+  margin: 0;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+
+.muted-text {
+  color: var(--text-secondary);
+  font-size: 0.88rem;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  border: 0;
+}
