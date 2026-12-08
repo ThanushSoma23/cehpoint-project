@@ -2,8 +2,12 @@ import type {
   AlertDetailResponse,
   AlertEvidenceResponse,
   AlertQueryParams,
+  CaseDetailResponse,
   DashboardStatsResponse,
+  ExecutionTraceResponse,
+  InvestigateAlertResponse,
   PaginatedAlertsResponse,
+  PaginatedCasesResponse,
   SystemHealthResponse,
 } from '../types/soc'
 
@@ -116,4 +120,67 @@ export function fetchAlertEvidence(
 
 export function fetchSystemHealth(signal?: AbortSignal): Promise<SystemHealthResponse> {
   return fetchJson<SystemHealthResponse>(buildUrl('/api/v1/health'), signal)
+}
+
+export async function triggerAlertInvestigation(
+  alertId: string,
+): Promise<InvestigateAlertResponse> {
+  let response: Response
+  try {
+    response = await fetch(buildUrl(`/api/v1/alerts/${encodeURIComponent(alertId)}/investigate`), {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    })
+  } catch {
+    throw new ApiError(
+      'Unable to reach the SentinelDesk backend API. Verify the FastAPI server is running.',
+      null,
+      true,
+    )
+  }
+
+  if (!response.ok) {
+    let detail = `Investigation request failed with HTTP ${response.status}`
+    try {
+      const body = (await response.json()) as { detail?: unknown }
+      if (typeof body.detail === 'string' && body.detail.trim()) {
+        detail = body.detail
+      }
+    } catch {
+      // Preserve HTTP status fallback message.
+    }
+    throw new ApiError(detail, response.status, false)
+  }
+
+  return (await response.json()) as InvestigateAlertResponse
+}
+
+export function fetchCasesForAlert(
+  alertId: string,
+  signal?: AbortSignal,
+): Promise<PaginatedCasesResponse> {
+  return fetchJson<PaginatedCasesResponse>(
+    buildUrl('/api/v1/cases', { alert_id: alertId, page: 1, page_size: 5 }),
+    signal,
+  )
+}
+
+export function fetchCaseDetail(
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<CaseDetailResponse> {
+  return fetchJson<CaseDetailResponse>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}`),
+    signal,
+  )
+}
+
+export function fetchExecutionTrace(
+  runId: string,
+  signal?: AbortSignal,
+): Promise<ExecutionTraceResponse> {
+  return fetchJson<ExecutionTraceResponse>(
+    buildUrl(`/api/v1/agent-runs/${encodeURIComponent(runId)}/trace`),
+    signal,
+  )
 }

@@ -165,16 +165,16 @@ export function SystemHealthPage({
               <tr>
                 <td className="cell-strong">LangGraph Investigation Agent</td>
                 <td>
-                  <span className="badge badge--sev-medium">Not implemented</span>
+                  <span className="badge badge--status-open">Implemented</span>
                 </td>
-                <td>Planned for Day 2 investigation tooling</td>
+                <td>Local Ollama triage loop, 4 read-only tools, evidence validation, and UNTRIAGED fallback</td>
               </tr>
               <tr>
-                <td className="cell-strong">Case Management</td>
+                <td className="cell-strong">Case Management &amp; Traces</td>
                 <td>
-                  <span className="badge badge--sev-medium">Not implemented</span>
+                  <span className="badge badge--status-open">Implemented</span>
                 </td>
-                <td>Planned for analyst triage workflows and status updates</td>
+                <td>/api/v1/alerts/&#123;id&#125;/investigate, /cases, /agent-runs/&#123;id&#125;/trace</td>
               </tr>
             </tbody>
           </table>

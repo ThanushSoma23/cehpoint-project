@@ -2,10 +2,12 @@
 
 import math
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query, Response, status
 from sqlalchemy import func, or_, select
+from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
+from app.agent.graph import AlertNotFoundError
 from app.database import get_db
 from app.detection.rules import get_default_rules
 from app.models.alert import Alert
@@ -17,6 +19,12 @@ from app.schemas.alert import (
     EvidenceEventItem,
     PaginatedAlertsResponse,
     RuleMetadata,
+)
+from app.schemas.investigation import InvestigateAlertRequest, InvestigateAlertResponse
+from app.services.investigation_service import (
+    create_pending_agent_run,
+    execute_background_investigation,
+    run_alert_investigation,
 )
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
@@ -250,4 +258,63 @@ def get_alert_evidence(
             )
             for evt in verified_events
         ],
+    )
+
+
+@router.post("/{alert_id}/investigate", response_model=InvestigateAlertResponse)
+async def investigate_alert_endpoint(
+    alert_id: str,
+    background_tasks: BackgroundTasks,
+    response: Response,
+    background: bool = Query(
+        default=False,
+        description="Run investigation asynchronously in the background and return 202 Accepted.",
+    ),
+    request: InvestigateAlertRequest | None = Body(default=None),
+    db: Session = Depends(get_db),
+) -> InvestigateAlertResponse:
+    """Start a LangGraph SOC triage investigation for an alert (with UNTRIAGED fallback)."""
+    if background:
+        try:
+            run_id = create_pending_agent_run(db, alert_id, request=request)
+        except AlertNotFoundError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
+            ) from exc
+
+        bind = db.get_bind()
+        if not isinstance(bind, Engine):
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Database engine unavailable for background investigation.",
+            )
+        background_tasks.add_task(
+            execute_background_investigation,
+            bind,
+            alert_id,
+            run_id,
+            request=request,
+        )
+        response.status_code = status.HTTP_202_ACCEPTED
+        return InvestigateAlertResponse(
+            alert_id=alert_id,
+            run_id=run_id,
+            case_id=None,
+            run_status="running",
+            case_status=None,
+            failure_reason=None,
+        )
+
+    try:
+        outcome = await run_alert_investigation(db, alert_id, request=request)
+    except AlertNotFoundError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+
+    return InvestigateAlertResponse(
+        alert_id=outcome.alert_id,
+        run_id=outcome.run_id,
+        case_id=outcome.case_id,
+        run_status=outcome.run_status,
+        case_status=outcome.case_status,
+        failure_reason=outcome.failure_reason,
     )

@@ -37,10 +37,15 @@ def create_db_engine(database_url: str) -> Engine:
     db_engine = create_engine(resolved_url, connect_args=connect_args)
 
     if is_sqlite:
+        is_memory = is_in_memory_sqlite_url(resolved_url)
+
         @event.listens_for(db_engine, "connect")
         def _enable_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:
             cursor = dbapi_connection.cursor()
             cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.execute("PRAGMA busy_timeout=5000")
+            if not is_memory:
+                cursor.execute("PRAGMA journal_mode=WAL")
             cursor.close()
 
     return db_engine

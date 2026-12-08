@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react'
 
 import { ApiError, fetchAlertDetail, fetchAlertEvidence, fetchAlerts } from '../api/client'
+import { AgentTriagePanel } from '../components/AgentTriagePanel'
 import { ProcessChain } from '../components/ProcessChain'
 import { SeverityBadge } from '../components/SeverityBadge'
 import { StateBanner } from '../components/StateBanner'
@@ -210,6 +211,8 @@ export function AlertDetailPage({ alertId, onBack, onSelectAlert }: AlertDetailP
                   </div>
                 )}
               </section>
+
+              <AgentTriagePanel alertId={data.alert.alert_id} onInvestigationCompleted={reload} />
 
               <ProcessChain events={data.evidence.events} />
 

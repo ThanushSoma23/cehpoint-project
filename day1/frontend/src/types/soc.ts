@@ -89,3 +89,94 @@ export interface AlertQueryParams {
   username?: string
   search?: string
 }
+
+export interface EvidenceReference {
+  event_id: string
+  source: string
+  relevant_field: string
+}
+
+export interface FindingItem {
+  finding: string
+  explanation: string
+  evidence: EvidenceReference[]
+  confidence: number
+}
+
+export interface CaseListItem {
+  case_id: string
+  alert_id: string
+  latest_run_id: string | null
+  title: string
+  status: string
+  severity: string
+  verdict: string
+  confidence: number | null
+  failure_reason: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PaginatedCasesResponse {
+  items: CaseListItem[]
+  total: number
+  page: number
+  page_size: number
+  total_pages: number
+}
+
+export interface CaseDetailResponse extends CaseListItem {
+  summary: string
+  confirmed_evidence: FindingItem[]
+  inferences: string[]
+  unknowns: string[]
+  recommendations: string[]
+  evidence_event_ids: string[]
+}
+
+export interface InvestigateAlertResponse {
+  alert_id: string
+  run_id: string
+  case_id: string | null
+  run_status: string
+  case_status: string | null
+  failure_reason: string | null
+}
+
+export interface ToolCallTraceItem {
+  tool_call_id: string
+  sequence_number: number
+  tool_name: string
+  arguments: Record<string, unknown>
+  output: Record<string, unknown> | null
+  status: string
+  error_message: string | null
+  duration_ms: number
+  started_at: string
+  completed_at: string
+}
+
+export interface AgentRunResponse {
+  run_id: string
+  alert_id: string
+  case_id: string | null
+  status: string
+  model_name: string
+  started_at: string
+  completed_at: string | null
+  duration_ms: number | null
+  max_tool_calls: number
+  tool_calls_used: number
+  token_usage: Record<string, unknown> | null
+  evidence_event_ids: string[]
+  error_message: string | null
+  final_result: Record<string, unknown> | null
+}
+
+export interface ExecutionTraceResponse {
+  run: AgentRunResponse
+  input_prompt: string
+  model_responses: Array<Record<string, unknown>>
+  tool_calls: ToolCallTraceItem[]
+  audit_logs: Array<Record<string, unknown>>
+}

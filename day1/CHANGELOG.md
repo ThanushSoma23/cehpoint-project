@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Day 2 SOC Triage Agent & Persistence:**
+  - SQLAlchemy ORM models (`backend/app/models/case.py`, `agent_run.py`, `audit_log.py`, `source.py`) for `sources`, `cases`, `agent_runs`, `agent_tool_calls`, and `audit_logs`.
+  - Four read-only investigation tools (`backend/app/agent/tools/`): `search_logs`, `check_ip_reputation`, `get_process_tree`, and `search_past_cases` with strict Pydantic input validation, `NullPool` SQLite `PRAGMA query_only=ON` isolation, ~5s execution timeouts, canonical duplicate tool-call prevention, and hard 6-call limit enforcement.
+  - LangGraph investigation workflow (`backend/app/agent/graph.py`), local Ollama REST client (`backend/app/agent/ollama_client.py`) with dynamic per-investigation `event_id` JSON Schema `enum` constraints (`build_ollama_response_schema(allowed_event_ids)`), deterministic post-LLM evidence & near-duplicate consistency validator (`backend/app/agent/evidence_validator.py`), targeted `SectionCorrectionPayload` 1-attempt correction node (`correct_sections`) preserving verified `confirmed_evidence`, telemetry-claim alignment checks, and fail-safe `UNTRIAGED` fallback.
+  - Investigation, case, execution trace, and auditable analyst override APIs (`POST /api/v1/alerts/{alert_id}/investigate`, `GET /api/v1/cases`, `GET /api/v1/cases/{case_id}`, `PATCH /api/v1/cases/{case_id}`, `GET /api/v1/cases/{case_id}/evidence`, `GET /api/v1/agent-runs/{run_id}`, `GET /api/v1/agent-runs/{run_id}/trace`).
+  - Additive `AgentTriagePanel` UI (`frontend/src/components/AgentTriagePanel.tsx`) and updated `SystemHealthPage` module readiness.
+  - 28 Day 2 automated backend tests across `backend/tests/test_agent_tools.py` and `backend/tests/test_agent_and_api.py` (90 total backend tests passing).
+
 - Versioned `/api/v1` REST endpoints (`backend/app/api/routes/alerts.py`, `backend/app/api/routes/dashboard.py`, `backend/app/api/__init__.py`) with Pydantic response schemas (`backend/app/schemas/alert.py`) wired into `backend/app/main.py`.
 - SentinelDesk SOC Analyst Console frontend (`frontend/src/`) with `Dashboard`, `Alerts` queue (search, filters, pagination), `Alert Detail` chronological evidence timeline with raw log inspection, `System Health`, typed API client (`frontend/src/api/client.ts`), and Vite `/api` proxy (`frontend/vite.config.ts`).
 - Five backend API integration tests in `backend/tests/test_api.py`.
@@ -30,6 +38,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Configured SQLite `PRAGMA busy_timeout=5000` and `WAL` mode in `backend/app/database.py`, isolated read-only tool execution via `NullPool` to prevent `QueuePool` poisoning, added per-alert investigation serialization and case upsert semantics, introduced content-token Jaccard near-duplicate detection (`>= 0.75`) plus telemetry-claim alignment validation in `backend/app/agent/evidence_validator.py`, and tightened SOC triage prompts in `backend/app/agent/prompts.py`.
 - Anchored `config.py` `.env` and SQLite paths to the repository root (`BASE_DIR`), resolved relative file-backed SQLite URLs consistently, ensured parent directory creation, and enabled `PRAGMA foreign_keys=ON` for SQLite in `database.py`.
 - Bounded `backend/requirements.txt` package versions, updated `frontend/index.html` title to `SentinelDesk`, enabled TypeScript `strict` mode, clarified `docker-compose.yml` placeholder status, and fixed root-anchored `/models/` in `.gitignore`.
 

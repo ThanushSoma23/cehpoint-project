@@ -29,8 +29,9 @@ Small offices and growing engineering teams generate critical Linux authenticati
 | Phase | Scope | Report & Code | Status |
 | --- | --- | --- | --- |
 | **Day 1** | Foundation, canonical schema, 20k synthetic generator, Linux/Windows ingestion, SQLite persistence, `SD-RULE-001`–`003`, `/api/v1` REST API, and SOC Operations Terminal UI | [day1/README.md](day1/README.md) | Completed & Verified |
-| **Day 2+** | LangGraph investigation agent, read-only investigation tools, analyst case management, daily reports, and runnable Docker packaging | *Upcoming* | Planned |
+| **Day 2** | LangGraph SOC triage agent (`qwen2.5:1.5b` via Ollama), four read-only `NullPool`-isolated tools, dynamic `event_id` enum JSON Schema grounding, deterministic post-LLM validation & targeted section repair, `UNTRIAGED` fallback, execution trace APIs, and auditable analyst overrides | [day2/README.md](day2/README.md) | Completed & Verified |
+| **Day 3+** | Daily SOC triage reports, Sigma YAML rule loader, and runnable Docker packaging | *Upcoming* | Planned |
 
 ## Current Project Status
 
-Day 1 is complete and verified end-to-end (`62` backend tests passing, frontend lint and production build passing, and browser smoke tests verified across desktop and mobile viewports). See [day1/README.md](day1/README.md) for the full Day 1 technical report, setup instructions, and screenshots.
+Day 1 and Day 2 are complete and verified (`90` backend tests passing, frontend `oxlint` and Vite production build passing, and sequential live 3-alert evaluation on local Ollama `qwen2.5:1.5b` achieving `3/3` grounded `TRIAGED` outcomes with `0` fabricated evidence IDs). See [day1/README.md](day1/README.md) for the Day 1 foundation report and [day2/README.md](day2/README.md) for the Day 2 triage agent report, validation architecture, and live test results.

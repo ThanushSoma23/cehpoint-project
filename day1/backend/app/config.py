@@ -51,6 +51,14 @@ class Settings(BaseSettings):
     database_url: str = f"sqlite:///{DEFAULT_DATABASE_PATH.as_posix()}"
     cors_origins: list[str] = ["http://localhost:5173"]
 
+    # Day 2: Local Ollama + LangGraph SOC triage agent settings
+    ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_model: str = "qwen2.5:1.5b"
+    agent_model_timeout_seconds: float = 60.0
+    agent_tool_timeout_seconds: float = 5.0
+    agent_max_tool_calls: int = 6
+    reputation_data_dir: Path = BASE_DIR / "data" / "reputation"
+
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
