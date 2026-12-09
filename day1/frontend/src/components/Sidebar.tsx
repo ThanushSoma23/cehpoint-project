@@ -2,45 +2,64 @@ import type { SystemHealthResponse } from '../types/soc'
 import {
   ActivityIcon,
   AlertTriangleIcon,
+  FileTextIcon,
+  FolderIcon,
   GridIcon,
   ShieldIcon,
   TerminalInspectIcon,
 } from './Icons'
 
-export type NavPage = 'dashboard' | 'alerts' | 'alert-detail' | 'health'
+export type NavPage =
+  | 'dashboard'
+  | 'alerts'
+  | 'alert-detail'
+  | 'cases'
+  | 'case-detail'
+  | 'reports'
+  | 'health'
 
 interface SidebarProps {
   currentPage: NavPage
   selectedAlertId: string | null
+  selectedCaseId: string | null
   health: SystemHealthResponse | null
   healthChecking: boolean
   onNavigateDashboard: () => void
   onNavigateAlerts: () => void
   onNavigateAlertDetail: (alertId: string) => void
+  onNavigateCases: () => void
+  onNavigateCaseDetail: (caseId: string) => void
+  onNavigateReports: () => void
   onNavigateHealth: () => void
 }
 
 export function Sidebar({
   currentPage,
   selectedAlertId,
+  selectedCaseId,
   health,
   healthChecking,
   onNavigateDashboard,
   onNavigateAlerts,
   onNavigateAlertDetail,
+  onNavigateCases,
+  onNavigateCaseDetail,
+  onNavigateReports,
   onNavigateHealth,
 }: SidebarProps) {
   const isOnline = health?.status === 'ok'
-  const dotClass = healthChecking && !health
-    ? 'status-dot--checking'
-    : isOnline
-      ? 'status-dot--online'
-      : 'status-dot--offline'
-  const statusText = healthChecking && !health
-    ? 'Checking System'
-    : isOnline
-      ? 'System Online'
-      : 'System Offline'
+  const dotClass =
+    healthChecking && !health
+      ? 'status-dot--checking'
+      : isOnline
+        ? 'status-dot--online'
+        : 'status-dot--offline'
+  const statusText =
+    healthChecking && !health
+      ? 'Checking System'
+      : isOnline
+        ? 'System Online'
+        : 'System Offline'
 
   return (
     <aside className="sidebar" aria-label="Primary navigation">
@@ -96,6 +115,46 @@ export function Sidebar({
               </span>
             </button>
           )}
+
+          <button
+            type="button"
+            className={`nav-item ${currentPage === 'cases' ? 'nav-item--active' : ''}`}
+            onClick={onNavigateCases}
+          >
+            <span className="nav-item__icon">
+              <FolderIcon />
+            </span>
+            <span className="nav-item__text">Cases</span>
+          </button>
+
+          {selectedCaseId && (
+            <button
+              type="button"
+              className={`nav-item nav-item--sub ${
+                currentPage === 'case-detail' ? 'nav-item--active' : ''
+              }`}
+              title={selectedCaseId}
+              onClick={() => onNavigateCaseDetail(selectedCaseId)}
+            >
+              <span className="nav-item__icon">
+                <TerminalInspectIcon />
+              </span>
+              <span className="nav-item__text">
+                Case ({selectedCaseId.slice(0, 8)})
+              </span>
+            </button>
+          )}
+
+          <button
+            type="button"
+            className={`nav-item ${currentPage === 'reports' ? 'nav-item--active' : ''}`}
+            onClick={onNavigateReports}
+          >
+            <span className="nav-item__icon">
+              <FileTextIcon />
+            </span>
+            <span className="nav-item__text">Daily Reports</span>
+          </button>
 
           <button
             type="button"

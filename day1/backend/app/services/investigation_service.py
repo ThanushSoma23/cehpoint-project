@@ -1,4 +1,4 @@
-"""Application service orchestrating alert investigations, cases, and execution traces."""
+"""Application service orchestrating alert investigations, SOC cases, workflow, and traces."""
 
 import asyncio
 from datetime import datetime, timezone
@@ -6,39 +6,72 @@ import math
 import uuid
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.agent.graph import AlertNotFoundError, InvestigationOutcome, SocTriageAgent
 from app.agent.ollama_client import OllamaClient
 from app.config import settings
+from app.detection.rules import get_default_rules
 from app.models.agent_run import AgentRun, AgentToolCall
 from app.models.alert import Alert
 from app.models.audit_log import AuditLog
 from app.models.case import Case
+from app.models.case_comment import CaseComment
 from app.models.event import Event
 from app.schemas.agent import FindingItem
-from app.schemas.alert import EvidenceEventItem
+from app.schemas.alert import AlertListItem, EvidenceEventItem
 from app.schemas.investigation import (
     AgentRunResponse,
     AnalystCaseOverrideRequest,
     AuditLogItem,
+    CaseCommentItem,
     CaseDetailResponse,
+    CaseEvidenceImportanceNote,
     CaseEvidenceResponse,
     CaseListItem,
+    CaseTimelineEntry,
+    CaseTimelineResponse,
+    CloseCaseRequest,
+    ClosureHistoryItem,
+    CreateCaseCommentRequest,
+    CreateCaseRequest,
     ExecutionTraceResponse,
     InvestigateAlertRequest,
     PaginatedCasesResponse,
+    ReopenCaseRequest,
     ToolCallTraceItem,
 )
+
+VALID_CASE_STATUSES = {
+    "OPEN",
+    "INVESTIGATING",
+    "TRIAGED",
+    "ESCALATED",
+    "CLOSED",
+    "UNTRIAGED",
+}
 
 
 class CaseNotFoundError(LookupError):
     """Raised when a requested case ID does not exist."""
 
 
+class DuplicateCaseError(ValueError):
+    """Raised when attempting to create a second case for an alert that already has one."""
+
+
+class InvalidCaseTransitionError(ValueError):
+    """Raised when an invalid case status transition or workflow action is requested."""
+
+
 class AgentRunNotFoundError(LookupError):
     """Raised when a requested agent run ID does not exist."""
+
+
+class EventNotFoundError(LookupError):
+    """Raised when a requested event ID does not exist."""
 
 
 class CaseEvidenceIntegrityError(RuntimeError):
@@ -72,6 +105,68 @@ def _get_alert_lock(alert_id: str) -> asyncio.Lock:
         lock = asyncio.Lock()
         _ALERT_LOCKS[key] = lock
     return lock
+
+
+def _escape_like(term: str) -> str:
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _rule_name_map() -> dict[str, str]:
+    return {rule.rule_id: getattr(rule, "title", rule.rule_id) for rule in get_default_rules()}
+
+
+def _to_alert_list_item(alert: Alert, rule_names: dict[str, str] | None = None) -> AlertListItem:
+    names = rule_names if rule_names is not None else _rule_name_map()
+    return AlertListItem(
+        alert_id=alert.alert_id,
+        rule_id=alert.rule_id,
+        rule_name=names.get(alert.rule_id, alert.title),
+        title=alert.title,
+        description=alert.description,
+        severity=alert.severity,
+        status=alert.status,
+        hostname=alert.hostname,
+        username=alert.username,
+        source_ip=alert.source_ip,
+        first_seen=alert.first_seen,
+        last_seen=alert.last_seen,
+        event_count=alert.event_count,
+        created_at=alert.created_at,
+    )
+
+
+def _to_evidence_event_item(evt: Event) -> EvidenceEventItem:
+    return EvidenceEventItem(
+        event_id=evt.event_id,
+        timestamp=evt.timestamp,
+        source_type=evt.source_type,
+        source_file=evt.source_file,
+        source_line_number=evt.source_line_number,
+        source_event_id=evt.source_event_id,
+        hostname=evt.hostname,
+        event_category=evt.event_category,
+        action=evt.action,
+        username=evt.username,
+        source_ip=evt.source_ip,
+        process_name=evt.process_name,
+        process_id=evt.process_id,
+        parent_process_id=evt.parent_process_id,
+        command_line=evt.command_line,
+        event_severity=evt.event_severity,
+        raw_event=evt.raw_event,
+        additional_fields=dict(evt.additional_fields or {}),
+    )
+
+
+def _sync_alert_status(alert: Alert | None, case_status: str) -> None:
+    if alert is None:
+        return
+    if case_status == "CLOSED":
+        alert.status = "closed"
+    elif case_status in ("TRIAGED", "ESCALATED"):
+        alert.status = "triaged"
+    else:
+        alert.status = "open"
 
 
 async def run_alert_investigation(
@@ -184,6 +279,12 @@ async def execute_background_investigation(
                                 f"Original alert preserved for manual analyst review: {alert.description}"
                             ),
                             confidence=None,
+                            ai_verdict=None,
+                            ai_severity=None,
+                            ai_confidence=None,
+                            ai_summary=None,
+                            analyst_verdict=None,
+                            decision_status="pending_review",
                             confirmed_evidence=[],
                             inferences=[],
                             unknowns=[failure_reason],
@@ -194,6 +295,7 @@ async def execute_background_investigation(
                             failure_reason=failure_reason,
                             created_at=now,
                             updated_at=now,
+                            latest_activity_at=now,
                         )
                     )
                     db.flush()
@@ -201,6 +303,7 @@ async def execute_background_investigation(
                     case_id = existing_case.case_id
                     existing_case.latest_run_id = run_id
                     existing_case.updated_at = now
+                    existing_case.latest_activity_at = now
                     if existing_case.status == "UNTRIAGED":
                         existing_case.failure_reason = failure_reason
 
@@ -223,6 +326,103 @@ async def execute_background_investigation(
             db.commit()
 
 
+def create_case_for_alert(db: Session, payload: CreateCaseRequest) -> CaseDetailResponse:
+    """Create a manual SOC case linked to an alert, preventing duplicate cases per alert."""
+    alert = db.scalar(select(Alert).where(Alert.alert_id == payload.alert_id))
+    if alert is None:
+        raise AlertNotFoundError(f"Alert '{payload.alert_id}' not found")
+
+    existing = db.scalar(select(Case).where(Case.alert_id == alert.alert_id))
+    if existing is not None:
+        raise DuplicateCaseError(
+            f"Case '{existing.case_id}' already exists for alert '{alert.alert_id}'"
+        )
+
+    now = datetime.now(timezone.utc)
+    case_id = str(uuid.uuid4())
+    case_row = Case(
+        case_id=case_id,
+        alert_id=alert.alert_id,
+        latest_run_id=None,
+        title=alert.title,
+        status=payload.status,
+        severity=alert.severity,
+        verdict="unknown",
+        summary=alert.description,
+        confidence=None,
+        ai_verdict=None,
+        ai_severity=None,
+        ai_confidence=None,
+        ai_summary=None,
+        analyst_verdict=None,
+        decision_status="pending_review",
+        assigned_analyst=payload.assigned_analyst,
+        closure_history=[],
+        confirmed_evidence=[],
+        inferences=[],
+        unknowns=[],
+        recommendations=[],
+        evidence_event_ids=list(alert.evidence_event_ids or []),
+        failure_reason=None,
+        created_at=now,
+        updated_at=now,
+        latest_activity_at=now,
+    )
+    db.add(case_row)
+    db.add(
+        AuditLog(
+            audit_id=str(uuid.uuid4()),
+            entity_type="case",
+            entity_id=case_id,
+            action="case_created",
+            actor=payload.actor,
+            details={
+                "alert_id": alert.alert_id,
+                "status": payload.status,
+                "assigned_analyst": payload.assigned_analyst,
+                "evidence_count": len(alert.evidence_event_ids or []),
+            },
+            created_at=now,
+        )
+    )
+    if payload.notes:
+        comment_id = str(uuid.uuid4())
+        db.add(
+            CaseComment(
+                comment_id=comment_id,
+                case_id=case_id,
+                author=payload.actor,
+                content=payload.notes,
+                created_at=now,
+            )
+        )
+        db.add(
+            AuditLog(
+                audit_id=str(uuid.uuid4()),
+                entity_type="case",
+                entity_id=case_id,
+                action="comment_added",
+                actor=payload.actor,
+                details={"comment_id": comment_id, "preview": payload.notes[:160]},
+                created_at=now,
+            )
+        )
+
+    _sync_alert_status(alert, payload.status)
+
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        existing_after = db.scalar(select(Case).where(Case.alert_id == alert.alert_id))
+        existing_id = existing_after.case_id if existing_after else "existing"
+        raise DuplicateCaseError(
+            f"Case '{existing_id}' already exists for alert '{alert.alert_id}'"
+        ) from exc
+
+    return get_case_detail(db, case_id)
+
+
 def list_cases(
     db: Session,
     *,
@@ -231,10 +431,15 @@ def list_cases(
     alert_id: str | None = None,
     case_status: str | None = None,
     verdict: str | None = None,
+    severity: str | None = None,
+    assigned_analyst: str | None = None,
+    search: str | None = None,
 ) -> PaginatedCasesResponse:
-    """Return paginated SOC cases sorted newest first."""
-    stmt = select(Case)
-    count_stmt = select(func.count()).select_from(Case)
+    """Return paginated SOC cases sorted by latest activity newest first."""
+    stmt = select(Case, Alert).outerjoin(Alert, Case.alert_id == Alert.alert_id)
+    count_stmt = select(func.count()).select_from(Case).outerjoin(
+        Alert, Case.alert_id == Alert.alert_id
+    )
     filters = []
     if alert_id and alert_id.strip():
         filters.append(Case.alert_id == alert_id.strip())
@@ -242,6 +447,22 @@ def list_cases(
         filters.append(func.upper(Case.status) == case_status.strip().upper())
     if verdict and verdict.strip():
         filters.append(func.lower(Case.verdict) == verdict.strip().lower())
+    if severity and severity.strip():
+        filters.append(func.lower(Case.severity) == severity.strip().lower())
+    if assigned_analyst and assigned_analyst.strip():
+        filters.append(func.lower(Case.assigned_analyst) == assigned_analyst.strip().lower())
+    if search and search.strip():
+        pattern = f"%{_escape_like(search.strip())}%"
+        filters.append(
+            or_(
+                Case.title.ilike(pattern, escape="\\"),
+                Case.case_id.ilike(pattern, escape="\\"),
+                Case.alert_id.ilike(pattern, escape="\\"),
+                Case.assigned_analyst.ilike(pattern, escape="\\"),
+                Alert.hostname.ilike(pattern, escape="\\"),
+                Alert.rule_id.ilike(pattern, escape="\\"),
+            )
+        )
 
     if filters:
         stmt = stmt.where(*filters)
@@ -251,30 +472,41 @@ def list_cases(
     total_pages = math.ceil(total / page_size) if total > 0 else 0
     offset = (page - 1) * page_size
 
-    rows = list(
-        db.scalars(
-            stmt.order_by(Case.created_at.desc(), Case.case_id.asc())
-            .offset(offset)
-            .limit(page_size)
-        ).all()
-    )
+    rows = db.execute(
+        stmt.order_by(
+            Case.latest_activity_at.desc(),
+            Case.updated_at.desc(),
+            Case.created_at.desc(),
+            Case.case_id.asc(),
+        )
+        .offset(offset)
+        .limit(page_size)
+    ).all()
 
     return PaginatedCasesResponse(
         items=[
             CaseListItem(
-                case_id=row.case_id,
-                alert_id=row.alert_id,
-                latest_run_id=row.latest_run_id,
-                title=row.title,
-                status=row.status,
-                severity=row.severity,
-                verdict=row.verdict,
-                confidence=row.confidence,
-                failure_reason=row.failure_reason,
-                created_at=row.created_at,
-                updated_at=row.updated_at,
+                case_id=case_row.case_id,
+                alert_id=case_row.alert_id,
+                latest_run_id=case_row.latest_run_id,
+                title=case_row.title,
+                status=case_row.status,
+                severity=case_row.severity,
+                verdict=case_row.verdict,
+                ai_verdict=case_row.ai_verdict,
+                analyst_verdict=case_row.analyst_verdict,
+                decision_status=case_row.decision_status or "pending_review",
+                assigned_analyst=case_row.assigned_analyst,
+                hostname=alert_row.hostname if alert_row else None,
+                rule_id=alert_row.rule_id if alert_row else None,
+                confidence=case_row.confidence,
+                failure_reason=case_row.failure_reason,
+                closed_at=case_row.closed_at,
+                created_at=case_row.created_at,
+                updated_at=case_row.updated_at,
+                latest_activity_at=case_row.latest_activity_at or case_row.updated_at,
             )
-            for row in rows
+            for case_row, alert_row in rows
         ],
         total=total,
         page=page,
@@ -284,14 +516,26 @@ def list_cases(
 
 
 def get_case_detail(db: Session, case_id: str) -> CaseDetailResponse:
-    """Retrieve a persisted Case by ID."""
+    """Retrieve a persisted Case by ID with linked alert metadata and comments."""
     case_row = db.scalar(select(Case).where(Case.case_id == case_id))
     if case_row is None:
         raise CaseNotFoundError(f"Case '{case_id}' not found")
 
+    alert_row = db.scalar(select(Alert).where(Alert.alert_id == case_row.alert_id))
+    comments = list(
+        db.scalars(
+            select(CaseComment)
+            .where(CaseComment.case_id == case_id)
+            .order_by(CaseComment.created_at.asc(), CaseComment.comment_id.asc())
+        ).all()
+    )
     confirmed = [
         FindingItem.model_validate(item) for item in (case_row.confirmed_evidence or [])
     ]
+    closure_history = [
+        ClosureHistoryItem.model_validate(item) for item in (case_row.closure_history or [])
+    ]
+
     return CaseDetailResponse(
         case_id=case_row.case_id,
         alert_id=case_row.alert_id,
@@ -302,14 +546,41 @@ def get_case_detail(db: Session, case_id: str) -> CaseDetailResponse:
         verdict=case_row.verdict,
         summary=case_row.summary,
         confidence=case_row.confidence,
+        ai_verdict=case_row.ai_verdict,
+        ai_severity=case_row.ai_severity,
+        ai_confidence=case_row.ai_confidence,
+        ai_summary=case_row.ai_summary,
+        analyst_verdict=case_row.analyst_verdict,
+        decision_status=case_row.decision_status or "pending_review",
+        decision_actor=case_row.decision_actor,
+        decision_reason=case_row.decision_reason,
+        decided_at=case_row.decided_at,
+        assigned_analyst=case_row.assigned_analyst,
+        closed_at=case_row.closed_at,
+        closed_by=case_row.closed_by,
+        closure_reason=case_row.closure_reason,
+        closing_notes=case_row.closing_notes,
+        closure_history=closure_history,
         confirmed_evidence=confirmed,
         inferences=list(case_row.inferences or []),
         unknowns=list(case_row.unknowns or []),
         recommendations=list(case_row.recommendations or []),
         evidence_event_ids=list(case_row.evidence_event_ids or []),
         failure_reason=case_row.failure_reason,
+        alert=_to_alert_list_item(alert_row) if alert_row is not None else None,
+        comments=[
+            CaseCommentItem(
+                comment_id=c.comment_id,
+                case_id=c.case_id,
+                author=c.author,
+                content=c.content,
+                created_at=c.created_at,
+            )
+            for c in comments
+        ],
         created_at=case_row.created_at,
         updated_at=case_row.updated_at,
+        latest_activity_at=case_row.latest_activity_at or case_row.updated_at,
     )
 
 
@@ -318,10 +589,28 @@ def apply_analyst_case_override(
     case_id: str,
     override: AnalystCaseOverrideRequest,
 ) -> CaseDetailResponse:
-    """Apply an analyst override to a Case while preserving evidence and recording an AuditLog."""
+    """Apply an auditable analyst decision, assignment, or status update while preserving AI findings."""
     case_row = db.scalar(select(Case).where(Case.case_id == case_id))
     if case_row is None:
         raise CaseNotFoundError(f"Case '{case_id}' not found")
+
+    if case_row.status == "CLOSED":
+        raise InvalidCaseTransitionError(
+            "Closed cases cannot be modified directly. Reopen the case first."
+        )
+
+    if override.status is not None and override.status not in VALID_CASE_STATUSES:
+        raise InvalidCaseTransitionError(f"Unsupported case status '{override.status}'.")
+
+    if override.decision_action == "accept_ai":
+        if not case_row.ai_verdict:
+            raise InvalidCaseTransitionError(
+                "Cannot accept AI verdict because no completed AI assessment exists for this case."
+            )
+        if override.verdict is not None and override.verdict != case_row.ai_verdict:
+            raise InvalidCaseTransitionError(
+                "decision_action='accept_ai' cannot specify a verdict different from the AI verdict."
+            )
 
     now = datetime.now(timezone.utc)
     previous = {
@@ -329,44 +618,109 @@ def apply_analyst_case_override(
         "verdict": case_row.verdict,
         "severity": case_row.severity,
         "summary": case_row.summary,
+        "assigned_analyst": case_row.assigned_analyst,
+        "analyst_verdict": case_row.analyst_verdict,
+        "decision_status": case_row.decision_status,
     }
 
-    if override.status is not None:
-        case_row.status = override.status
-    if override.verdict is not None:
+    if override.decision_action == "accept_ai":
+        reason_text = override.reason or "Analyst accepted AI triage assessment after evidence review."
+        case_row.analyst_verdict = case_row.ai_verdict
+        case_row.verdict = case_row.ai_verdict or case_row.verdict
+        case_row.decision_status = "accepted"
+        case_row.decision_actor = override.actor
+        case_row.decision_reason = reason_text
+        case_row.decided_at = now
+    elif override.verdict is not None:
+        reason_text = (override.reason or "").strip()
+        if not reason_text:
+            raise InvalidCaseTransitionError("A non-empty justification reason is required for overrides.")
+        # Backfill ai_verdict if this was a pre-migration Day 2 case without ai_verdict set yet.
+        if case_row.ai_verdict is None and case_row.latest_run_id is not None and case_row.status != "UNTRIAGED":
+            case_row.ai_verdict = case_row.verdict
+            case_row.ai_severity = case_row.severity
+            case_row.ai_confidence = case_row.confidence
+            case_row.ai_summary = case_row.summary
+        case_row.analyst_verdict = override.verdict
         case_row.verdict = override.verdict
+        case_row.decision_status = "overridden"
+        case_row.decision_actor = override.actor
+        case_row.decision_reason = reason_text
+        case_row.decided_at = now
+
     if override.severity is not None:
         case_row.severity = override.severity
     if override.summary is not None:
-        case_row.summary = override.summary.strip()
-    case_row.updated_at = now
+        case_row.summary = override.summary
+    if override.assigned_analyst is not None:
+        case_row.assigned_analyst = override.assigned_analyst or None
 
-    # Keep linked Alert status synchronized when analyst closes or triages a case.
-    alert = db.scalar(select(Alert).where(Alert.alert_id == case_row.alert_id))
-    if alert is not None and override.status is not None:
+    if override.status is not None:
+        case_row.status = override.status
         if override.status == "CLOSED":
-            alert.status = "closed"
-        elif override.status == "TRIAGED":
-            alert.status = "triaged"
-        elif override.status == "UNTRIAGED":
-            alert.status = "open"
+            closure_note = (override.reason or "Closed by analyst").strip()
+            case_row.closed_at = now
+            case_row.closed_by = override.actor
+            case_row.closure_reason = closure_note[:128]
+            case_row.closing_notes = closure_note
+            if case_row.analyst_verdict is None:
+                case_row.analyst_verdict = case_row.verdict
+                case_row.decision_status = (
+                    "accepted"
+                    if case_row.ai_verdict and case_row.ai_verdict == case_row.verdict
+                    else "overridden"
+                )
+                case_row.decision_actor = override.actor
+                case_row.decision_reason = closure_note
+                case_row.decided_at = now
+
+    case_row.updated_at = now
+    case_row.latest_activity_at = now
+
+    alert = db.scalar(select(Alert).where(Alert.alert_id == case_row.alert_id))
+    if override.status is not None:
+        _sync_alert_status(alert, override.status)
+
+    has_content_override = any(
+        [
+            override.verdict is not None and override.decision_action != "accept_ai",
+            override.severity is not None,
+            override.summary is not None,
+            override.decision_action == "override",
+        ]
+    )
+    if has_content_override:
+        audit_action = "analyst_override"
+    elif override.decision_action == "accept_ai":
+        audit_action = "verdict_accepted"
+    elif override.status == "ESCALATED":
+        audit_action = "case_escalated"
+    elif override.status == "CLOSED":
+        audit_action = "case_closed"
+    elif override.status is not None:
+        audit_action = "status_changed"
+    else:
+        audit_action = "case_assigned"
 
     db.add(
         AuditLog(
             audit_id=str(uuid.uuid4()),
             entity_type="case",
             entity_id=case_row.case_id,
-            action="analyst_override",
+            action=audit_action,
             actor=override.actor,
             details={
                 "alert_id": case_row.alert_id,
-                "reason": override.reason,
+                "reason": override.reason or case_row.decision_reason,
                 "previous": previous,
                 "updated": {
                     "status": case_row.status,
                     "verdict": case_row.verdict,
                     "severity": case_row.severity,
                     "summary": case_row.summary,
+                    "assigned_analyst": case_row.assigned_analyst,
+                    "analyst_verdict": case_row.analyst_verdict,
+                    "decision_status": case_row.decision_status,
                 },
             },
             created_at=now,
@@ -376,11 +730,394 @@ def apply_analyst_case_override(
     return get_case_detail(db, case_row.case_id)
 
 
+def close_case(db: Session, case_id: str, payload: CloseCaseRequest) -> CaseDetailResponse:
+    """Close a SOC case with mandatory closure reason, final analyst verdict, and notes."""
+    case_row = db.scalar(select(Case).where(Case.case_id == case_id))
+    if case_row is None:
+        raise CaseNotFoundError(f"Case '{case_id}' not found")
+    if case_row.status == "CLOSED":
+        raise InvalidCaseTransitionError("Case is already closed.")
+
+    now = datetime.now(timezone.utc)
+    previous = {
+        "status": case_row.status,
+        "verdict": case_row.verdict,
+        "analyst_verdict": case_row.analyst_verdict,
+    }
+
+    case_row.status = "CLOSED"
+    case_row.analyst_verdict = payload.final_verdict
+    case_row.verdict = payload.final_verdict
+    case_row.decision_status = (
+        "accepted"
+        if case_row.ai_verdict is not None and case_row.ai_verdict == payload.final_verdict
+        else "overridden"
+    )
+    case_row.decision_actor = payload.actor
+    case_row.decision_reason = f"{payload.closure_reason}: {payload.closing_notes}"
+    case_row.decided_at = now
+    case_row.closed_at = now
+    case_row.closed_by = payload.actor
+    case_row.closure_reason = payload.closure_reason
+    case_row.closing_notes = payload.closing_notes
+    case_row.updated_at = now
+    case_row.latest_activity_at = now
+
+    alert = db.scalar(select(Alert).where(Alert.alert_id == case_row.alert_id))
+    _sync_alert_status(alert, "CLOSED")
+
+    db.add(
+        AuditLog(
+            audit_id=str(uuid.uuid4()),
+            entity_type="case",
+            entity_id=case_row.case_id,
+            action="case_closed",
+            actor=payload.actor,
+            details={
+                "alert_id": case_row.alert_id,
+                "previous": previous,
+                "closure_reason": payload.closure_reason,
+                "final_verdict": payload.final_verdict,
+                "closing_notes": payload.closing_notes,
+                "closed_at": now.isoformat(),
+            },
+            created_at=now,
+        )
+    )
+    db.commit()
+    return get_case_detail(db, case_row.case_id)
+
+
+def reopen_case(db: Session, case_id: str, payload: ReopenCaseRequest) -> CaseDetailResponse:
+    """Reopen a closed case while preserving its prior closure details in closure_history."""
+    case_row = db.scalar(select(Case).where(Case.case_id == case_id))
+    if case_row is None:
+        raise CaseNotFoundError(f"Case '{case_id}' not found")
+    if case_row.status != "CLOSED":
+        raise InvalidCaseTransitionError("Only CLOSED cases can be reopened.")
+
+    now = datetime.now(timezone.utc)
+    archived_closure = {
+        "closed_at": case_row.closed_at.isoformat() if case_row.closed_at else None,
+        "closed_by": case_row.closed_by,
+        "closure_reason": case_row.closure_reason,
+        "final_verdict": case_row.analyst_verdict or case_row.verdict,
+        "closing_notes": case_row.closing_notes,
+        "reopened_at": now.isoformat(),
+        "reopened_by": payload.actor,
+        "reopen_reason": payload.reason,
+    }
+    history = list(case_row.closure_history or [])
+    history.append(archived_closure)
+
+    case_row.closure_history = history
+    case_row.status = payload.target_status
+    case_row.closed_at = None
+    case_row.closed_by = None
+    case_row.closure_reason = None
+    case_row.closing_notes = None
+    case_row.updated_at = now
+    case_row.latest_activity_at = now
+
+    alert = db.scalar(select(Alert).where(Alert.alert_id == case_row.alert_id))
+    _sync_alert_status(alert, payload.target_status)
+
+    db.add(
+        AuditLog(
+            audit_id=str(uuid.uuid4()),
+            entity_type="case",
+            entity_id=case_row.case_id,
+            action="case_reopened",
+            actor=payload.actor,
+            details={
+                "alert_id": case_row.alert_id,
+                "previous_status": "CLOSED",
+                "new_status": payload.target_status,
+                "reason": payload.reason,
+                "archived_closure": archived_closure,
+            },
+            created_at=now,
+        )
+    )
+    db.commit()
+    return get_case_detail(db, case_row.case_id)
+
+
+def list_case_comments(db: Session, case_id: str) -> list[CaseCommentItem]:
+    """List permanent analyst comments for a case in chronological order."""
+    case_row = db.scalar(select(Case).where(Case.case_id == case_id))
+    if case_row is None:
+        raise CaseNotFoundError(f"Case '{case_id}' not found")
+
+    rows = list(
+        db.scalars(
+            select(CaseComment)
+            .where(CaseComment.case_id == case_id)
+            .order_by(CaseComment.created_at.asc(), CaseComment.comment_id.asc())
+        ).all()
+    )
+    return [
+        CaseCommentItem(
+            comment_id=row.comment_id,
+            case_id=row.case_id,
+            author=row.author,
+            content=row.content,
+            created_at=row.created_at,
+        )
+        for row in rows
+    ]
+
+
+def add_case_comment(
+    db: Session, case_id: str, payload: CreateCaseCommentRequest
+) -> CaseCommentItem:
+    """Persist an immutable analyst comment on a case and record an audit entry."""
+    case_row = db.scalar(select(Case).where(Case.case_id == case_id))
+    if case_row is None:
+        raise CaseNotFoundError(f"Case '{case_id}' not found")
+
+    now = datetime.now(timezone.utc)
+    comment_id = str(uuid.uuid4())
+    comment = CaseComment(
+        comment_id=comment_id,
+        case_id=case_row.case_id,
+        author=payload.author,
+        content=payload.content,
+        created_at=now,
+    )
+    db.add(comment)
+    case_row.updated_at = now
+    case_row.latest_activity_at = now
+
+    db.add(
+        AuditLog(
+            audit_id=str(uuid.uuid4()),
+            entity_type="case",
+            entity_id=case_row.case_id,
+            action="comment_added",
+            actor=payload.author,
+            details={
+                "alert_id": case_row.alert_id,
+                "comment_id": comment_id,
+                "preview": payload.content[:160],
+            },
+            created_at=now,
+        )
+    )
+    db.commit()
+    return CaseCommentItem(
+        comment_id=comment.comment_id,
+        case_id=comment.case_id,
+        author=comment.author,
+        content=comment.content,
+        created_at=comment.created_at,
+    )
+
+
+def get_case_timeline(db: Session, case_id: str) -> CaseTimelineResponse:
+    """Build a chronological case activity timeline strictly from persisted DB records."""
+    case_row = db.scalar(select(Case).where(Case.case_id == case_id))
+    if case_row is None:
+        raise CaseNotFoundError(f"Case '{case_id}' not found")
+
+    runs = list(
+        db.scalars(
+            select(AgentRun)
+            .where(or_(AgentRun.case_id == case_id, AgentRun.alert_id == case_row.alert_id))
+            .order_by(AgentRun.started_at.asc(), AgentRun.run_id.asc())
+        ).all()
+    )
+    run_ids = [r.run_id for r in runs]
+
+    audit_filters = [(AuditLog.entity_type == "case") & (AuditLog.entity_id == case_id)]
+    if run_ids:
+        audit_filters.append(
+            (AuditLog.entity_type == "agent_run") & (AuditLog.entity_id.in_(run_ids))
+        )
+
+    audits = list(
+        db.scalars(
+            select(AuditLog)
+            .where(or_(*audit_filters))
+            .order_by(AuditLog.created_at.asc(), AuditLog.audit_id.asc())
+        ).all()
+    )
+    comments = list(
+        db.scalars(
+            select(CaseComment)
+            .where(CaseComment.case_id == case_id)
+            .order_by(CaseComment.created_at.asc(), CaseComment.comment_id.asc())
+        ).all()
+    )
+
+    entries: list[CaseTimelineEntry] = []
+
+    for run in runs:
+        entries.append(
+            CaseTimelineEntry(
+                entry_id=f"run-start-{run.run_id}",
+                timestamp=run.started_at,
+                source="ai_system",
+                actor=f"sentineldesk-agent ({run.model_name})",
+                event_type="ai_investigation_started",
+                title="AI Investigation Started",
+                description=f"Local LangGraph agent started investigation using {run.model_name}.",
+                details={"run_id": run.run_id, "model_name": run.model_name},
+            )
+        )
+        if run.completed_at is not None and run.status == "completed" and run.final_result:
+            verdict = run.final_result.get("verdict", "unknown")
+            conf = run.final_result.get("confidence")
+            conf_str = f" ({round(float(conf) * 100)}% confidence)" if conf is not None else ""
+            entries.append(
+                CaseTimelineEntry(
+                    entry_id=f"run-verdict-{run.run_id}",
+                    timestamp=run.completed_at,
+                    source="ai_system",
+                    actor=f"sentineldesk-agent ({run.model_name})",
+                    event_type="ai_verdict",
+                    title="AI Verdict Proposed",
+                    description=f"AI proposed verdict '{verdict}'{conf_str} pending analyst review.",
+                    details={
+                        "run_id": run.run_id,
+                        "verdict": verdict,
+                        "severity": run.final_result.get("severity"),
+                        "confidence": conf,
+                    },
+                )
+            )
+
+    for log in audits:
+        # Comments are emitted directly from CaseComment with full text to avoid duplicates.
+        if log.action == "comment_added":
+            continue
+
+        is_ai = log.actor == "sentineldesk-agent"
+        source = "ai_system" if is_ai else ("system" if log.actor == "system" else "analyst")
+        details = dict(log.details or {})
+
+        title_map = {
+            "case_created": "Case Created",
+            "case_updated": "Case Updated by AI Triage",
+            "case_preserved_on_rerun_failure": "Existing Case Preserved After AI Failure",
+            "investigation_completed": "AI Investigation Completed",
+            "investigation_invalid_output": "AI Investigation Fallback (UNTRIAGED)",
+            "investigation_model_unavailable": "AI Investigation Fallback (Model Unavailable)",
+            "investigation_timeout": "AI Investigation Fallback (Timeout)",
+            "investigation_tool_limit_exceeded": "AI Investigation Fallback (Tool Limit)",
+            "investigation_failed": "AI Investigation Failed",
+            "verdict_accepted": "Analyst Accepted AI Verdict",
+            "analyst_override": "Analyst Override Recorded",
+            "status_changed": "Case Status Updated",
+            "case_escalated": "Case Escalated",
+            "case_closed": "Case Closed",
+            "case_reopened": "Case Reopened",
+            "case_assigned": "Analyst Assigned",
+        }
+        title = title_map.get(log.action, log.action.replace("_", " ").title())
+
+        if log.action == "analyst_override":
+            prev_v = details.get("previous", {}).get("verdict")
+            new_v = details.get("updated", {}).get("verdict")
+            reason = details.get("reason", "")
+            desc = f"Verdict updated from '{prev_v}' to '{new_v}'. Justification: {reason}"
+        elif log.action == "verdict_accepted":
+            new_v = details.get("updated", {}).get("verdict")
+            desc = f"Analyst confirmed AI verdict '{new_v}'. {details.get('reason', '')}".strip()
+        elif log.action == "case_closed":
+            desc = (
+                f"Closed as '{details.get('closure_reason', 'Closed')}' with final verdict "
+                f"'{details.get('final_verdict', details.get('updated', {}).get('verdict', 'unknown'))}'."
+            )
+        elif log.action == "case_reopened":
+            desc = (
+                f"Reopened from CLOSED to {details.get('new_status', 'OPEN')}. "
+                f"Reason: {details.get('reason', '')}"
+            )
+        elif log.action in ("status_changed", "case_escalated"):
+            prev_s = details.get("previous", {}).get("status")
+            new_s = details.get("updated", {}).get("status")
+            desc = f"Status transitioned from {prev_s} to {new_s}. Reason: {details.get('reason', '')}"
+        elif log.action == "case_assigned":
+            assignee = details.get("updated", {}).get("assigned_analyst") or "unassigned"
+            desc = f"Case assigned to {assignee}."
+        elif log.action == "case_created":
+            desc = f"Case linked to alert {details.get('alert_id', case_row.alert_id)} (status: {details.get('status', case_row.status)})."
+        elif log.entity_type == "agent_run":
+            desc = (
+                f"Run {log.entity_id[:8]} finished ({log.action}), "
+                f"tool calls used: {details.get('tool_calls_used', 0)}."
+            )
+        else:
+            desc = str(details.get("failure_reason") or details.get("reason") or log.action)
+
+        entries.append(
+            CaseTimelineEntry(
+                entry_id=f"audit-{log.audit_id}",
+                timestamp=log.created_at,
+                source=source,
+                actor=log.actor,
+                event_type=log.action,
+                title=title,
+                description=desc,
+                details=details,
+            )
+        )
+
+    for comment in comments:
+        entries.append(
+            CaseTimelineEntry(
+                entry_id=f"comment-{comment.comment_id}",
+                timestamp=comment.created_at,
+                source="analyst",
+                actor=comment.author,
+                event_type="comment_added",
+                title="Analyst Comment",
+                description=comment.content,
+                details={"comment_id": comment.comment_id},
+            )
+        )
+
+    entries.sort(key=lambda item: (item.timestamp, item.entry_id))
+    return CaseTimelineResponse(
+        case_id=case_row.case_id,
+        alert_id=case_row.alert_id,
+        total_entries=len(entries),
+        entries=entries,
+    )
+
+
+def get_event_by_id(db: Session, event_id: str) -> EvidenceEventItem:
+    """Retrieve a single persisted SQLite Event record by event_id."""
+    evt = db.scalar(select(Event).where(Event.event_id == event_id))
+    if evt is None:
+        raise EventNotFoundError(f"Event '{event_id}' not found")
+    return _to_evidence_event_item(evt)
+
+
 def get_case_evidence(db: Session, case_id: str) -> CaseEvidenceResponse:
     """Retrieve chronological persisted SQLite events referenced by a case."""
     case_row = db.scalar(select(Case).where(Case.case_id == case_id))
     if case_row is None:
         raise CaseNotFoundError(f"Case '{case_id}' not found")
+
+    ai_importance_by_event: dict[str, list[CaseEvidenceImportanceNote]] = {}
+    for item in case_row.confirmed_evidence or []:
+        finding = str(item.get("finding", ""))
+        explanation = str(item.get("explanation", ""))
+        confidence = float(item.get("confidence", 0.0))
+        for ref in item.get("evidence", []) or []:
+            eid = str(ref.get("event_id", ""))
+            if not eid:
+                continue
+            ai_importance_by_event.setdefault(eid, []).append(
+                CaseEvidenceImportanceNote(
+                    finding=finding,
+                    explanation=explanation,
+                    relevant_field=str(ref.get("relevant_field", "raw_event")),
+                    confidence=confidence,
+                )
+            )
 
     expected_ids = list(case_row.evidence_event_ids or [])
     expected_set = set(expected_ids)
@@ -390,6 +1127,7 @@ def get_case_evidence(db: Session, case_id: str) -> CaseEvidenceResponse:
             alert_id=case_row.alert_id,
             total_evidence=0,
             events=[],
+            ai_importance_by_event=ai_importance_by_event,
         )
 
     events = list(
@@ -414,29 +1152,8 @@ def get_case_evidence(db: Session, case_id: str) -> CaseEvidenceResponse:
         case_id=case_row.case_id,
         alert_id=case_row.alert_id,
         total_evidence=len(events),
-        events=[
-            EvidenceEventItem(
-                event_id=evt.event_id,
-                timestamp=evt.timestamp,
-                source_type=evt.source_type,
-                source_file=evt.source_file,
-                source_line_number=evt.source_line_number,
-                source_event_id=evt.source_event_id,
-                hostname=evt.hostname,
-                event_category=evt.event_category,
-                action=evt.action,
-                username=evt.username,
-                source_ip=evt.source_ip,
-                process_name=evt.process_name,
-                process_id=evt.process_id,
-                parent_process_id=evt.parent_process_id,
-                command_line=evt.command_line,
-                event_severity=evt.event_severity,
-                raw_event=evt.raw_event,
-                additional_fields=dict(evt.additional_fields),
-            )
-            for evt in events
-        ],
+        events=[_to_evidence_event_item(evt) for evt in events],
+        ai_importance_by_event=ai_importance_by_event,
     )
 
 

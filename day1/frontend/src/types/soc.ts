@@ -103,6 +103,40 @@ export interface FindingItem {
   confidence: number
 }
 
+export type CaseStatus =
+  | 'OPEN'
+  | 'INVESTIGATING'
+  | 'TRIAGED'
+  | 'ESCALATED'
+  | 'CLOSED'
+  | 'UNTRIAGED'
+
+export type CaseVerdict =
+  | 'true_positive'
+  | 'false_positive'
+  | 'suspicious'
+  | 'inconclusive'
+  | 'unknown'
+
+export interface CaseCommentItem {
+  comment_id: string
+  case_id: string
+  author: string
+  content: string
+  created_at: string
+}
+
+export interface ClosureHistoryItem {
+  closed_at: string | null
+  closed_by: string | null
+  closure_reason: string | null
+  final_verdict: string | null
+  closing_notes: string | null
+  reopened_at: string | null
+  reopened_by: string | null
+  reopen_reason: string | null
+}
+
 export interface CaseListItem {
   case_id: string
   alert_id: string
@@ -111,10 +145,18 @@ export interface CaseListItem {
   status: string
   severity: string
   verdict: string
+  ai_verdict: string | null
+  analyst_verdict: string | null
+  decision_status: string
+  assigned_analyst: string | null
+  hostname: string | null
+  rule_id: string | null
   confidence: number | null
   failure_reason: string | null
+  closed_at: string | null
   created_at: string
   updated_at: string
+  latest_activity_at: string
 }
 
 export interface PaginatedCasesResponse {
@@ -127,11 +169,99 @@ export interface PaginatedCasesResponse {
 
 export interface CaseDetailResponse extends CaseListItem {
   summary: string
+  ai_severity: string | null
+  ai_confidence: number | null
+  ai_summary: string | null
+  decision_actor: string | null
+  decision_reason: string | null
+  decided_at: string | null
+  closed_by: string | null
+  closure_reason: string | null
+  closing_notes: string | null
+  closure_history: ClosureHistoryItem[]
   confirmed_evidence: FindingItem[]
   inferences: string[]
   unknowns: string[]
   recommendations: string[]
   evidence_event_ids: string[]
+  alert: AlertListItem | null
+  comments: CaseCommentItem[]
+}
+
+export interface CaseEvidenceImportanceNote {
+  finding: string
+  explanation: string
+  relevant_field: string
+  confidence: number
+}
+
+export interface CaseEvidenceResponse {
+  case_id: string
+  alert_id: string
+  total_evidence: number
+  events: EvidenceEventItem[]
+  ai_importance_by_event: Record<string, CaseEvidenceImportanceNote[]>
+}
+
+export interface CaseTimelineEntry {
+  entry_id: string
+  timestamp: string
+  source: 'ai_system' | 'analyst' | 'system'
+  actor: string
+  event_type: string
+  title: string
+  description: string
+  details: Record<string, unknown>
+}
+
+export interface CaseTimelineResponse {
+  case_id: string
+  alert_id: string
+  total_entries: number
+  entries: CaseTimelineEntry[]
+}
+
+export interface CaseQueryParams {
+  page?: number
+  page_size?: number
+  alert_id?: string
+  status?: string
+  verdict?: string
+  severity?: string
+  assigned_analyst?: string
+  search?: string
+}
+
+export interface CreateCasePayload {
+  alert_id: string
+  assigned_analyst?: string
+  status?: 'OPEN' | 'INVESTIGATING' | 'UNTRIAGED'
+  notes?: string
+  actor?: string
+}
+
+export interface CasePatchPayload {
+  status?: CaseStatus
+  verdict?: CaseVerdict
+  severity?: 'low' | 'medium' | 'high' | 'critical'
+  summary?: string
+  assigned_analyst?: string
+  decision_action?: 'accept_ai' | 'override'
+  reason?: string
+  actor?: string
+}
+
+export interface CloseCasePayload {
+  closure_reason: string
+  final_verdict: CaseVerdict
+  closing_notes: string
+  actor: string
+}
+
+export interface ReopenCasePayload {
+  reason: string
+  target_status: 'OPEN' | 'INVESTIGATING' | 'TRIAGED'
+  actor: string
 }
 
 export interface InvestigateAlertResponse {
@@ -179,4 +309,41 @@ export interface ExecutionTraceResponse {
   model_responses: Array<Record<string, unknown>>
   tool_calls: ToolCallTraceItem[]
   audit_logs: Array<Record<string, unknown>>
+}
+
+export interface DailyReportIncidentItem {
+  case_id: string | null
+  alert_id: string
+  rule_id: string
+  title: string
+  hostname: string
+  username: string | null
+  source_ip: string | null
+  severity: string
+  status: string
+  ai_verdict: string | null
+  analyst_verdict: string | null
+  decision_status: string
+  last_seen: string
+}
+
+export interface DailySecurityReportResponse {
+  report_date: string
+  period_start: string
+  period_end: string
+  generated_at: string
+  total_alerts: number
+  alerts_by_severity: Record<string, number>
+  cases_opened: number
+  cases_closed: number
+  confirmed_suspicious_cases: number
+  false_positive_cases: number
+  untriaged_cases: number
+  ai_assessed_suspicious: number
+  ai_assessed_false_positive: number
+  affected_hosts: string[]
+  important_incidents: DailyReportIncidentItem[]
+  key_findings: string[]
+  recommended_actions: string[]
+  available_dates: string[]
 }

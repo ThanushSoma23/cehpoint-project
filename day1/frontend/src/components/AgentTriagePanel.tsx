@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 
 import {
   ApiError,
+  createCase,
   fetchCaseDetail,
   fetchCasesForAlert,
   fetchExecutionTrace,
@@ -17,6 +18,8 @@ import { StatusBadge } from './StatusBadge'
 interface AgentTriagePanelProps {
   alertId: string
   onInvestigationCompleted: () => void
+  onOpenCase: (caseId: string) => void
+  onInspectEvent: (eventId: string) => void
 }
 
 interface TriageBundle {
@@ -27,8 +30,11 @@ interface TriageBundle {
 export function AgentTriagePanel({
   alertId,
   onInvestigationCompleted,
+  onOpenCase,
+  onInspectEvent,
 }: AgentTriagePanelProps) {
   const [investigating, setInvestigating] = useState(false)
+  const [openingCase, setOpeningCase] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
   const [showTrace, setShowTrace] = useState(false)
 
@@ -68,6 +74,26 @@ export function AgentTriagePanel({
     }
   }
 
+  const handleOpenOrCreateCase = async () => {
+    if (data?.latestCase) {
+      onOpenCase(data.latestCase.case_id)
+      return
+    }
+    setOpeningCase(true)
+    setActionError(null)
+    try {
+      const created = await createCase({ alert_id: alertId, status: 'OPEN' })
+      reload()
+      onOpenCase(created.case_id)
+    } catch (err) {
+      setActionError(
+        err instanceof ApiError ? err.message : 'Failed to open case for this alert.',
+      )
+    } finally {
+      setOpeningCase(false)
+    }
+  }
+
   const latestCase = data?.latestCase ?? null
   const trace = data?.trace ?? null
 
@@ -75,25 +101,39 @@ export function AgentTriagePanel({
     <section className="panel" aria-label="AI Triage Investigation">
       <div className="panel__header">
         <div>
-          <h2 className="panel__title">AI Triage &amp; Case Record</h2>
+          <h2 className="panel__title">AI Triage &amp; Linked SOC Case</h2>
           <p className="muted-text">
-            Local LangGraph + Ollama investigation with evidence grounding and UNTRIAGED fallback.
+            Local LangGraph + Ollama investigation. AI conclusions remain advisory until confirmed in the Case Workspace.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn--primary"
-          disabled={investigating}
-          onClick={handleInvestigate}
-        >
-          {investigating ? 'Investigating...' : latestCase ? 'Re-run Triage' : 'Investigate Alert'}
-        </button>
+        <div className="inline-actions">
+          <button
+            type="button"
+            className="btn"
+            disabled={openingCase || investigating}
+            onClick={handleOpenOrCreateCase}
+          >
+            {latestCase
+              ? 'Open Case Workspace →'
+              : openingCase
+                ? 'Creating Case...'
+                : 'Open Case'}
+          </button>
+          <button
+            type="button"
+            className="btn btn--primary"
+            disabled={investigating}
+            onClick={handleInvestigate}
+          >
+            {investigating ? 'Investigating...' : latestCase ? 'Re-run Triage' : 'Investigate Alert'}
+          </button>
+        </div>
       </div>
 
       {actionError && (
         <StateBanner
           kind="error"
-          title="Investigation request failed"
+          title="Action failed"
           message={actionError}
         />
       )}
@@ -114,8 +154,8 @@ export function AgentTriagePanel({
       {!loading && error === null && !latestCase && (
         <StateBanner
           kind="empty"
-          title="No AI triage case yet"
-          message="Click Investigate Alert to run the local LangGraph SOC agent and persist an evidence-grounded case."
+          title="No linked case yet"
+          message="Click Investigate Alert to run the local AI triage agent, or click Open Case to start manual case management."
         />
       )}
 
@@ -124,7 +164,12 @@ export function AgentTriagePanel({
           <div className="detail-header__badges">
             <StatusBadge status={latestCase.status} />
             <SeverityBadge severity={latestCase.severity} />
-            <span className="code-pill">verdict: {latestCase.verdict}</span>
+            {latestCase.ai_verdict && (
+              <span className="badge badge--ai">AI: {latestCase.ai_verdict}</span>
+            )}
+            <span className="badge badge--analyst">
+              Analyst: {latestCase.analyst_verdict ?? 'pending review'}
+            </span>
             {latestCase.confidence !== null && (
               <span className="code-pill">
                 confidence: {Math.round(latestCase.confidence * 100)}%
@@ -159,11 +204,14 @@ export function AgentTriagePanel({
                   <p className="muted-text">{item.explanation}</p>
                   <div className="timeline-meta">
                     {item.evidence.map((ev, eIdx) => (
-                      <span key={`${ev.event_id}-${eIdx}`}>
-                        <code className="inline-code">
-                          {ev.event_id} ({ev.relevant_field})
-                        </code>
-                      </span>
+                      <button
+                        key={`${ev.event_id}-${eIdx}`}
+                        type="button"
+                        className="link-code-btn"
+                        onClick={() => onInspectEvent(ev.event_id)}
+                      >
+                        {ev.event_id} ({ev.relevant_field})
+                      </button>
                     ))}
                   </div>
                 </div>
@@ -173,7 +221,7 @@ export function AgentTriagePanel({
 
           {latestCase.inferences.length > 0 && (
             <div>
-              <span className="field__label">Inferences</span>
+              <span className="field__label">AI Inferences (Advisory)</span>
               <ul>
                 {latestCase.inferences.map((inf, idx) => (
                   <li key={idx} className="muted-text">

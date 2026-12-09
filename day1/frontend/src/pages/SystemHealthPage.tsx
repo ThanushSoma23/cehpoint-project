@@ -170,11 +170,13 @@ export function SystemHealthPage({
                 <td>Local Ollama triage loop, 4 read-only tools, evidence validation, and UNTRIAGED fallback</td>
               </tr>
               <tr>
-                <td className="cell-strong">Case Management &amp; Traces</td>
+                <td className="cell-strong">Case Management, Workflow &amp; Daily Reports</td>
                 <td>
                   <span className="badge badge--status-open">Implemented</span>
                 </td>
-                <td>/api/v1/alerts/&#123;id&#125;/investigate, /cases, /agent-runs/&#123;id&#125;/trace</td>
+                <td>
+                  /api/v1/cases, /close, /reopen, /comments, /timeline, /events/&#123;id&#125;, /reports/daily (.html/.pdf)
+                </td>
               </tr>
             </tbody>
           </table>

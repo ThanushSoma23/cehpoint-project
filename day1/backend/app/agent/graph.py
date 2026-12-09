@@ -776,27 +776,53 @@ class SocTriageAgent:
         )
         if existing_case is not None:
             case_row = existing_case
+            # Preserve existing evidence IDs alongside newly verified evidence IDs.
+            merged_eids: list[str] = []
+            seen_merged: set[str] = set()
+            for eid in list(combined_evidence_ids) + list(existing_case.evidence_event_ids or []):
+                if eid not in seen_merged:
+                    seen_merged.add(eid)
+                    merged_eids.append(eid)
+
             # Preserve an already-triaged case if a subsequent re-run fails;
-            # otherwise promote UNTRIAGED -> TRIAGED or refresh on success/repeated failure.
-            if run_status == "completed" or existing_case.status == "UNTRIAGED":
+            # never let AI overwrite confirmed analyst decisions or CLOSED/ESCALATED states.
+            if run_status == "completed":
                 case_row.latest_run_id = state["run_id"]
                 case_row.title = alert.title
-                case_row.status = case_status
-                case_row.severity = case_severity
-                case_row.verdict = case_verdict
-                case_row.summary = case_summary
+                case_row.ai_verdict = case_verdict
+                case_row.ai_severity = case_severity
+                case_row.ai_confidence = case_confidence
+                case_row.ai_summary = case_summary
                 case_row.confidence = case_confidence
                 case_row.confirmed_evidence = confirmed_evidence
                 case_row.inferences = inferences
                 case_row.unknowns = unknowns
                 case_row.recommendations = recommendations
-                case_row.evidence_event_ids = combined_evidence_ids
+                case_row.evidence_event_ids = merged_eids
+                case_row.failure_reason = None
+                case_row.updated_at = completed_at
+                case_row.latest_activity_at = completed_at
+                if existing_case.analyst_verdict is None and existing_case.status not in ("CLOSED", "ESCALATED"):
+                    case_row.status = case_status
+                    case_row.severity = case_severity
+                    case_row.verdict = case_verdict
+                    case_row.summary = case_summary
+                case_action = "case_updated"
+            elif existing_case.status in ("UNTRIAGED", "OPEN", "INVESTIGATING"):
+                case_row.latest_run_id = state["run_id"]
+                case_row.title = alert.title
+                if existing_case.status == "UNTRIAGED":
+                    case_row.status = case_status
+                    case_row.summary = case_summary
+                case_row.evidence_event_ids = merged_eids
                 case_row.failure_reason = failure_reason
                 case_row.updated_at = completed_at
+                case_row.latest_activity_at = completed_at
                 case_action = "case_updated"
             else:
                 case_row.latest_run_id = state["run_id"]
                 case_row.updated_at = completed_at
+                case_row.latest_activity_at = completed_at
                 case_action = "case_preserved_on_rerun_failure"
         else:
             case_row = Case(
@@ -809,6 +835,12 @@ class SocTriageAgent:
                 verdict=case_verdict,
                 summary=case_summary,
                 confidence=case_confidence,
+                ai_verdict=case_verdict if run_status == "completed" else None,
+                ai_severity=case_severity if run_status == "completed" else None,
+                ai_confidence=case_confidence if run_status == "completed" else None,
+                ai_summary=case_summary if run_status == "completed" else None,
+                analyst_verdict=None,
+                decision_status="pending_review",
                 confirmed_evidence=confirmed_evidence,
                 inferences=inferences,
                 unknowns=unknowns,
@@ -817,6 +849,7 @@ class SocTriageAgent:
                 failure_reason=failure_reason,
                 created_at=completed_at,
                 updated_at=completed_at,
+                latest_activity_at=completed_at,
             )
             self.db.add(case_row)
             case_action = "case_created"

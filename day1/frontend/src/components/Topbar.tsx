@@ -7,6 +7,7 @@ import type { NavPage } from './Sidebar'
 interface TopbarProps {
   currentPage: NavPage
   selectedAlertId: string | null
+  selectedCaseId: string | null
   health: SystemHealthResponse | null
   healthError: boolean
   healthChecking: boolean
@@ -17,6 +18,7 @@ interface TopbarProps {
 function getPageHeader(
   currentPage: NavPage,
   selectedAlertId: string | null,
+  selectedCaseId: string | null,
 ): { title: string; crumbs: string[] } {
   switch (currentPage) {
     case 'dashboard':
@@ -25,13 +27,26 @@ function getPageHeader(
       return { title: 'Alert Queue', crumbs: ['SentinelDesk', 'Alerts'] }
     case 'alert-detail':
       return {
-        title: 'Investigation Workspace',
+        title: 'Alert Investigation',
         crumbs: [
           'SentinelDesk',
           'Alerts',
           selectedAlertId ? `${selectedAlertId.slice(0, 8)}...` : 'Detail',
         ],
       }
+    case 'cases':
+      return { title: 'Case Management', crumbs: ['SentinelDesk', 'Cases'] }
+    case 'case-detail':
+      return {
+        title: 'Case Workspace',
+        crumbs: [
+          'SentinelDesk',
+          'Cases',
+          selectedCaseId ? `${selectedCaseId.slice(0, 8)}...` : 'Detail',
+        ],
+      }
+    case 'reports':
+      return { title: 'Daily Security Report', crumbs: ['SentinelDesk', 'Daily Reports'] }
     case 'health':
       return { title: 'System Health', crumbs: ['SentinelDesk', 'System Health'] }
   }
@@ -40,6 +55,7 @@ function getPageHeader(
 export function Topbar({
   currentPage,
   selectedAlertId,
+  selectedCaseId,
   health,
   healthError,
   healthChecking,
@@ -47,21 +63,23 @@ export function Topbar({
   onGlobalSearch,
 }: TopbarProps) {
   const [searchDraft, setSearchDraft] = useState('')
-  const { title, crumbs } = getPageHeader(currentPage, selectedAlertId)
+  const { title, crumbs } = getPageHeader(currentPage, selectedAlertId, selectedCaseId)
 
   const apiConnected = health?.status === 'ok' && !healthError
   const dbConnected = health?.database === 'connected' && !healthError
 
-  const apiPillClass = healthChecking && !health
-    ? 'sys-pill--warn'
-    : apiConnected
-      ? 'sys-pill--ok'
-      : 'sys-pill--err'
-  const dbPillClass = healthChecking && !health
-    ? 'sys-pill--warn'
-    : dbConnected
-      ? 'sys-pill--ok'
-      : 'sys-pill--err'
+  const apiPillClass =
+    healthChecking && !health
+      ? 'sys-pill--warn'
+      : apiConnected
+        ? 'sys-pill--ok'
+        : 'sys-pill--err'
+  const dbPillClass =
+    healthChecking && !health
+      ? 'sys-pill--warn'
+      : dbConnected
+        ? 'sys-pill--ok'
+        : 'sys-pill--err'
 
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()

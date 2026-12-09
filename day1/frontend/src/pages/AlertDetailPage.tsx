@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react'
 
 import { ApiError, fetchAlertDetail, fetchAlertEvidence, fetchAlerts } from '../api/client'
 import { AgentTriagePanel } from '../components/AgentTriagePanel'
+import { EvidenceViewerModal } from '../components/EvidenceViewerModal'
 import { ProcessChain } from '../components/ProcessChain'
 import { SeverityBadge } from '../components/SeverityBadge'
 import { StateBanner } from '../components/StateBanner'
@@ -13,11 +14,18 @@ interface AlertDetailPageProps {
   alertId: string
   onBack: () => void
   onSelectAlert: (alertId: string) => void
+  onOpenCase: (caseId: string) => void
 }
 
-export function AlertDetailPage({ alertId, onBack, onSelectAlert }: AlertDetailPageProps) {
+export function AlertDetailPage({
+  alertId,
+  onBack,
+  onSelectAlert,
+  onOpenCase,
+}: AlertDetailPageProps) {
   const [railSearch, setRailSearch] = useState('')
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({})
+  const [inspectedEventId, setInspectedEventId] = useState<string | null>(null)
 
   const detailFetcher = useCallback(
     async (signal: AbortSignal) => {
@@ -212,7 +220,12 @@ export function AlertDetailPage({ alertId, onBack, onSelectAlert }: AlertDetailP
                 )}
               </section>
 
-              <AgentTriagePanel alertId={data.alert.alert_id} onInvestigationCompleted={reload} />
+              <AgentTriagePanel
+                alertId={data.alert.alert_id}
+                onInvestigationCompleted={reload}
+                onOpenCase={onOpenCase}
+                onInspectEvent={(eventId) => setInspectedEventId(eventId)}
+              />
 
               <ProcessChain events={data.evidence.events} />
 
@@ -281,7 +294,13 @@ export function AlertDetailPage({ alertId, onBack, onSelectAlert }: AlertDetailP
                             <div className="timeline-meta">
                               <span>
                                 <strong>Event ID:</strong>{' '}
-                                <code className="inline-code">{evt.event_id}</code>
+                                <button
+                                  type="button"
+                                  className="link-code-btn"
+                                  onClick={() => setInspectedEventId(evt.event_id)}
+                                >
+                                  {evt.event_id}
+                                </button>
                               </span>
                               <span>
                                 <strong>Source:</strong>{' '}
@@ -364,6 +383,11 @@ export function AlertDetailPage({ alertId, onBack, onSelectAlert }: AlertDetailP
           )}
         </div>
       </div>
+
+      <EvidenceViewerModal
+        eventId={inspectedEventId}
+        onClose={() => setInspectedEventId(null)}
+      />
     </div>
   )
 }

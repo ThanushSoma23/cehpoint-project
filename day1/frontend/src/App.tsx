@@ -7,13 +7,19 @@ import { Topbar } from './components/Topbar'
 import { useAsyncData } from './hooks/useAsyncData'
 import { AlertDetailPage } from './pages/AlertDetailPage'
 import { AlertsPage } from './pages/AlertsPage'
+import { CaseDetailPage } from './pages/CaseDetailPage'
+import { CasesPage } from './pages/CasesPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { ReportsPage } from './pages/ReportsPage'
 import { SystemHealthPage } from './pages/SystemHealthPage'
 
 type RouteState =
   | { page: 'dashboard' }
   | { page: 'alerts' }
   | { page: 'alert-detail'; alertId: string }
+  | { page: 'cases' }
+  | { page: 'case-detail'; caseId: string }
+  | { page: 'reports' }
   | { page: 'health' }
 
 function parseHashRoute(hash: string): RouteState {
@@ -28,6 +34,19 @@ function parseHashRoute(hash: string): RouteState {
     }
     return { page: 'alerts' }
   }
+  if (cleaned === 'cases') {
+    return { page: 'cases' }
+  }
+  if (cleaned.startsWith('cases/')) {
+    const caseId = decodeURIComponent(cleaned.slice('cases/'.length)).trim()
+    if (caseId) {
+      return { page: 'case-detail', caseId }
+    }
+    return { page: 'cases' }
+  }
+  if (cleaned === 'reports') {
+    return { page: 'reports' }
+  }
   if (cleaned === 'health') {
     return { page: 'health' }
   }
@@ -40,6 +59,12 @@ function toHash(route: RouteState): string {
       return '#/alerts'
     case 'alert-detail':
       return `#/alerts/${encodeURIComponent(route.alertId)}`
+    case 'cases':
+      return '#/cases'
+    case 'case-detail':
+      return `#/cases/${encodeURIComponent(route.caseId)}`
+    case 'reports':
+      return '#/reports'
     case 'health':
       return '#/health'
     default:
@@ -54,6 +79,10 @@ function App() {
   const [lastSelectedAlertId, setLastSelectedAlertId] = useState<string | null>(() => {
     const initial = parseHashRoute(window.location.hash)
     return initial.page === 'alert-detail' ? initial.alertId : null
+  })
+  const [lastSelectedCaseId, setLastSelectedCaseId] = useState<string | null>(() => {
+    const initial = parseHashRoute(window.location.hash)
+    return initial.page === 'case-detail' ? initial.caseId : null
   })
   const [globalSearchQuery, setGlobalSearchQuery] = useState('')
   const [globalSearchNonce, setGlobalSearchNonce] = useState(0)
@@ -72,6 +101,8 @@ function App() {
       setRoute(next)
       if (next.page === 'alert-detail') {
         setLastSelectedAlertId(next.alertId)
+      } else if (next.page === 'case-detail') {
+        setLastSelectedCaseId(next.caseId)
       }
     }
     window.addEventListener('hashchange', onHashChange)
@@ -83,6 +114,8 @@ function App() {
     setRoute(next)
     if (next.page === 'alert-detail') {
       setLastSelectedAlertId(next.alertId)
+    } else if (next.page === 'case-detail') {
+      setLastSelectedCaseId(next.caseId)
     }
     reloadHealth()
   }
@@ -94,6 +127,7 @@ function App() {
   }
 
   const activeAlertId = route.page === 'alert-detail' ? route.alertId : lastSelectedAlertId
+  const activeCaseId = route.page === 'case-detail' ? route.caseId : lastSelectedCaseId
   const currentPage: NavPage = route.page
 
   return (
@@ -101,11 +135,15 @@ function App() {
       <Sidebar
         currentPage={currentPage}
         selectedAlertId={activeAlertId}
+        selectedCaseId={activeCaseId}
         health={health}
         healthChecking={healthChecking}
         onNavigateDashboard={() => navigate({ page: 'dashboard' })}
         onNavigateAlerts={() => navigate({ page: 'alerts' })}
         onNavigateAlertDetail={(alertId) => navigate({ page: 'alert-detail', alertId })}
+        onNavigateCases={() => navigate({ page: 'cases' })}
+        onNavigateCaseDetail={(caseId) => navigate({ page: 'case-detail', caseId })}
+        onNavigateReports={() => navigate({ page: 'reports' })}
         onNavigateHealth={() => navigate({ page: 'health' })}
       />
 
@@ -113,6 +151,7 @@ function App() {
         <Topbar
           currentPage={currentPage}
           selectedAlertId={route.page === 'alert-detail' ? route.alertId : null}
+          selectedCaseId={route.page === 'case-detail' ? route.caseId : null}
           health={health}
           healthError={healthErrorObj !== null}
           healthChecking={healthChecking}
@@ -138,6 +177,26 @@ function App() {
             <AlertDetailPage
               alertId={route.alertId}
               onBack={() => navigate({ page: 'alerts' })}
+              onSelectAlert={(alertId) => navigate({ page: 'alert-detail', alertId })}
+              onOpenCase={(caseId) => navigate({ page: 'case-detail', caseId })}
+            />
+          )}
+          {route.page === 'cases' && (
+            <CasesPage
+              onSelectCase={(caseId) => navigate({ page: 'case-detail', caseId })}
+              onSelectAlert={(alertId) => navigate({ page: 'alert-detail', alertId })}
+            />
+          )}
+          {route.page === 'case-detail' && (
+            <CaseDetailPage
+              caseId={route.caseId}
+              onBackToCases={() => navigate({ page: 'cases' })}
+              onOpenAlert={(alertId) => navigate({ page: 'alert-detail', alertId })}
+            />
+          )}
+          {route.page === 'reports' && (
+            <ReportsPage
+              onSelectCase={(caseId) => navigate({ page: 'case-detail', caseId })}
               onSelectAlert={(alertId) => navigate({ page: 'alert-detail', alertId })}
             />
           )}

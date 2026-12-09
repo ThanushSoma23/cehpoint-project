@@ -69,8 +69,83 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
+def _migrate_sqlite_cases_table(target_engine: Engine) -> None:
+    """Safely add Day 3 case-management columns and indexes to existing SQLite databases."""
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    with target_engine.begin() as conn:
+        table_exists = conn.exec_driver_sql(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='cases'"
+        ).scalar()
+        if not table_exists:
+            return
+
+        existing_cols = {
+            row[1] for row in conn.exec_driver_sql("PRAGMA table_info(cases)").fetchall()
+        }
+
+        column_ddls: list[tuple[str, str]] = [
+            ("ai_verdict", "VARCHAR(32)"),
+            ("ai_severity", "VARCHAR(32)"),
+            ("ai_confidence", "FLOAT"),
+            ("ai_summary", "TEXT"),
+            ("analyst_verdict", "VARCHAR(32)"),
+            ("decision_status", "VARCHAR(32) NOT NULL DEFAULT 'pending_review'"),
+            ("decision_actor", "VARCHAR(64)"),
+            ("decision_reason", "TEXT"),
+            ("decided_at", "DATETIME"),
+            ("assigned_analyst", "VARCHAR(64)"),
+            ("closed_at", "DATETIME"),
+            ("closed_by", "VARCHAR(64)"),
+            ("closure_reason", "VARCHAR(128)"),
+            ("closing_notes", "TEXT"),
+            ("closure_history", "JSON NOT NULL DEFAULT '[]'"),
+            ("latest_activity_at", "DATETIME"),
+        ]
+
+        added_cols: set[str] = set()
+        for col_name, col_type in column_ddls:
+            if col_name not in existing_cols:
+                conn.exec_driver_sql(f"ALTER TABLE cases ADD COLUMN {col_name} {col_type}")
+                added_cols.add(col_name)
+
+        # Backfill Day 3 columns for pre-existing Day 2 cases without overwriting human overrides.
+        if "ai_verdict" in added_cols:
+            conn.exec_driver_sql(
+                """
+                UPDATE cases
+                SET ai_verdict = verdict,
+                    ai_severity = severity,
+                    ai_confidence = confidence,
+                    ai_summary = summary
+                WHERE latest_run_id IS NOT NULL AND status != 'UNTRIAGED' AND ai_verdict IS NULL
+                """
+            )
+        if "latest_activity_at" in added_cols:
+            conn.exec_driver_sql(
+                """
+                UPDATE cases
+                SET latest_activity_at = COALESCE(updated_at, created_at)
+                WHERE latest_activity_at IS NULL
+                """
+            )
+        conn.exec_driver_sql(
+            """
+            UPDATE cases
+            SET closure_history = '[]'
+            WHERE closure_history IS NULL
+            """
+        )
+
+        conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_cases_latest_activity ON cases(latest_activity_at)"
+        )
+
+
 def init_db(target_engine: Engine = engine) -> None:
-    """Import ORM models and create any missing database tables."""
+    """Import ORM models and create any missing database tables/columns."""
     import app.models  # noqa: F401
 
     Base.metadata.create_all(bind=target_engine)
+    _migrate_sqlite_cases_table(target_engine)

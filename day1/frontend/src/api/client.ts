@@ -2,16 +2,26 @@ import type {
   AlertDetailResponse,
   AlertEvidenceResponse,
   AlertQueryParams,
+  CaseCommentItem,
   CaseDetailResponse,
+  CaseEvidenceResponse,
+  CasePatchPayload,
+  CaseQueryParams,
+  CaseTimelineResponse,
+  CloseCasePayload,
+  CreateCasePayload,
+  DailySecurityReportResponse,
   DashboardStatsResponse,
+  EvidenceEventItem,
   ExecutionTraceResponse,
   InvestigateAlertResponse,
   PaginatedAlertsResponse,
   PaginatedCasesResponse,
+  ReopenCasePayload,
   SystemHealthResponse,
 } from '../types/soc'
 
-const RAW_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').trim()
+const RAW_API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL ?? '').trim()
 export const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, '')
 
 export class ApiError extends Error {
@@ -26,7 +36,7 @@ export class ApiError extends Error {
   }
 }
 
-function buildUrl(path: string, query?: Record<string, string | number | undefined>): string {
+export function buildUrl(path: string, query?: Record<string, string | number | undefined>): string {
   const base = API_BASE_URL ? `${API_BASE_URL}${path}` : path
   if (!query) {
     return base
@@ -41,11 +51,24 @@ function buildUrl(path: string, query?: Record<string, string | number | undefin
   return qs ? `${base}?${qs}` : base
 }
 
-async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
+async function requestJson<T>(
+  url: string,
+  options: {
+    method?: 'GET' | 'POST' | 'PATCH'
+    body?: unknown
+    signal?: AbortSignal
+  } = {},
+): Promise<T> {
+  const { method = 'GET', body, signal } = options
   let response: Response
   try {
     response = await fetch(url, {
-      headers: { Accept: 'application/json' },
+      method,
+      headers:
+        body !== undefined
+          ? { Accept: 'application/json', 'Content-Type': 'application/json' }
+          : { Accept: 'application/json' },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
       signal,
     })
   } catch (err) {
@@ -62,9 +85,14 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   if (!response.ok) {
     let detail = `Request failed with HTTP ${response.status}`
     try {
-      const body = (await response.json()) as { detail?: unknown }
-      if (typeof body.detail === 'string' && body.detail.trim()) {
-        detail = body.detail
+      const payload = (await response.json()) as { detail?: unknown }
+      if (typeof payload.detail === 'string' && payload.detail.trim()) {
+        detail = payload.detail
+      } else if (Array.isArray(payload.detail) && payload.detail.length > 0) {
+        const first = payload.detail[0] as { msg?: string }
+        if (first?.msg) {
+          detail = first.msg
+        }
       }
     } catch {
       // Response body was not JSON; preserve status-based message.
@@ -76,14 +104,14 @@ async function fetchJson<T>(url: string, signal?: AbortSignal): Promise<T> {
 }
 
 export function fetchDashboardStats(signal?: AbortSignal): Promise<DashboardStatsResponse> {
-  return fetchJson<DashboardStatsResponse>(buildUrl('/api/v1/dashboard/stats'), signal)
+  return requestJson<DashboardStatsResponse>(buildUrl('/api/v1/dashboard/stats'), { signal })
 }
 
 export function fetchAlerts(
   params: AlertQueryParams = {},
   signal?: AbortSignal,
 ): Promise<PaginatedAlertsResponse> {
-  return fetchJson<PaginatedAlertsResponse>(
+  return requestJson<PaginatedAlertsResponse>(
     buildUrl('/api/v1/alerts', {
       page: params.page,
       page_size: params.page_size,
@@ -94,7 +122,7 @@ export function fetchAlerts(
       username: params.username,
       search: params.search,
     }),
-    signal,
+    { signal },
   )
 }
 
@@ -102,9 +130,9 @@ export function fetchAlertDetail(
   alertId: string,
   signal?: AbortSignal,
 ): Promise<AlertDetailResponse> {
-  return fetchJson<AlertDetailResponse>(
+  return requestJson<AlertDetailResponse>(
     buildUrl(`/api/v1/alerts/${encodeURIComponent(alertId)}`),
-    signal,
+    { signal },
   )
 }
 
@@ -112,66 +140,143 @@ export function fetchAlertEvidence(
   alertId: string,
   signal?: AbortSignal,
 ): Promise<AlertEvidenceResponse> {
-  return fetchJson<AlertEvidenceResponse>(
+  return requestJson<AlertEvidenceResponse>(
     buildUrl(`/api/v1/alerts/${encodeURIComponent(alertId)}/evidence`),
-    signal,
+    { signal },
   )
 }
 
 export function fetchSystemHealth(signal?: AbortSignal): Promise<SystemHealthResponse> {
-  return fetchJson<SystemHealthResponse>(buildUrl('/api/v1/health'), signal)
+  return requestJson<SystemHealthResponse>(buildUrl('/api/v1/health'), { signal })
 }
 
-export async function triggerAlertInvestigation(
-  alertId: string,
-): Promise<InvestigateAlertResponse> {
-  let response: Response
-  try {
-    response = await fetch(buildUrl(`/api/v1/alerts/${encodeURIComponent(alertId)}/investigate`), {
-      method: 'POST',
-      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
-    })
-  } catch {
-    throw new ApiError(
-      'Unable to reach the SentinelDesk backend API. Verify the FastAPI server is running.',
-      null,
-      true,
-    )
-  }
+export function triggerAlertInvestigation(alertId: string): Promise<InvestigateAlertResponse> {
+  return requestJson<InvestigateAlertResponse>(
+    buildUrl(`/api/v1/alerts/${encodeURIComponent(alertId)}/investigate`),
+    { method: 'POST' },
+  )
+}
 
-  if (!response.ok) {
-    let detail = `Investigation request failed with HTTP ${response.status}`
-    try {
-      const body = (await response.json()) as { detail?: unknown }
-      if (typeof body.detail === 'string' && body.detail.trim()) {
-        detail = body.detail
-      }
-    } catch {
-      // Preserve HTTP status fallback message.
-    }
-    throw new ApiError(detail, response.status, false)
-  }
-
-  return (await response.json()) as InvestigateAlertResponse
+export function fetchCases(
+  params: CaseQueryParams = {},
+  signal?: AbortSignal,
+): Promise<PaginatedCasesResponse> {
+  return requestJson<PaginatedCasesResponse>(
+    buildUrl('/api/v1/cases', {
+      page: params.page,
+      page_size: params.page_size,
+      alert_id: params.alert_id,
+      status: params.status,
+      verdict: params.verdict,
+      severity: params.severity,
+      assigned_analyst: params.assigned_analyst,
+      search: params.search,
+    }),
+    { signal },
+  )
 }
 
 export function fetchCasesForAlert(
   alertId: string,
   signal?: AbortSignal,
 ): Promise<PaginatedCasesResponse> {
-  return fetchJson<PaginatedCasesResponse>(
-    buildUrl('/api/v1/cases', { alert_id: alertId, page: 1, page_size: 5 }),
-    signal,
-  )
+  return fetchCases({ alert_id: alertId, page: 1, page_size: 5 }, signal)
+}
+
+export function createCase(payload: CreateCasePayload): Promise<CaseDetailResponse> {
+  return requestJson<CaseDetailResponse>(buildUrl('/api/v1/cases'), {
+    method: 'POST',
+    body: payload,
+  })
 }
 
 export function fetchCaseDetail(
   caseId: string,
   signal?: AbortSignal,
 ): Promise<CaseDetailResponse> {
-  return fetchJson<CaseDetailResponse>(
+  return requestJson<CaseDetailResponse>(
     buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}`),
-    signal,
+    { signal },
+  )
+}
+
+export function patchCase(
+  caseId: string,
+  payload: CasePatchPayload,
+): Promise<CaseDetailResponse> {
+  return requestJson<CaseDetailResponse>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}`),
+    { method: 'PATCH', body: payload },
+  )
+}
+
+export function closeCase(
+  caseId: string,
+  payload: CloseCasePayload,
+): Promise<CaseDetailResponse> {
+  return requestJson<CaseDetailResponse>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/close`),
+    { method: 'POST', body: payload },
+  )
+}
+
+export function reopenCase(
+  caseId: string,
+  payload: ReopenCasePayload,
+): Promise<CaseDetailResponse> {
+  return requestJson<CaseDetailResponse>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/reopen`),
+    { method: 'POST', body: payload },
+  )
+}
+
+export function fetchCaseEvidence(
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<CaseEvidenceResponse> {
+  return requestJson<CaseEvidenceResponse>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/evidence`),
+    { signal },
+  )
+}
+
+export function fetchCaseComments(
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<CaseCommentItem[]> {
+  return requestJson<CaseCommentItem[]>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/comments`),
+    { signal },
+  )
+}
+
+export function addCaseComment(
+  caseId: string,
+  payload: { author: string; content: string },
+): Promise<CaseCommentItem> {
+  return requestJson<CaseCommentItem>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/comments`),
+    { method: 'POST', body: payload },
+  )
+}
+
+export function fetchCaseTimeline(
+  caseId: string,
+  signal?: AbortSignal,
+): Promise<CaseTimelineResponse> {
+  return requestJson<CaseTimelineResponse>(
+    buildUrl(`/api/v1/cases/${encodeURIComponent(caseId)}/timeline`),
+    { signal },
+  )
+}
+
+export function fetchEventById(
+  eventId: string,
+  signal?: AbortSignal,
+): Promise<EvidenceEventItem> {
+  return requestJson<EvidenceEventItem>(
+    buildUrl(`/api/v1/events/${encodeURIComponent(eventId)}`),
+    { signal },
   )
 }
 
@@ -179,8 +284,25 @@ export function fetchExecutionTrace(
   runId: string,
   signal?: AbortSignal,
 ): Promise<ExecutionTraceResponse> {
-  return fetchJson<ExecutionTraceResponse>(
+  return requestJson<ExecutionTraceResponse>(
     buildUrl(`/api/v1/agent-runs/${encodeURIComponent(runId)}/trace`),
-    signal,
+    { signal },
   )
+}
+
+export function fetchDailyReport(
+  reportDate: string,
+  signal?: AbortSignal,
+): Promise<DailySecurityReportResponse> {
+  return requestJson<DailySecurityReportResponse>(
+    buildUrl('/api/v1/reports/daily', { date: reportDate }),
+    { signal },
+  )
+}
+
+export function getDailyReportDownloadUrl(
+  reportDate: string,
+  format: 'html' | 'pdf',
+): string {
+  return buildUrl(`/api/v1/reports/daily.${format}`, { date: reportDate, download: 1 })
 }
