@@ -1,37 +1,114 @@
 # SentinelDesk
 
-**SentinelDesk** is an installable, local-first **Agentic AI Security Operations Center (SOC) Triage Console** designed for small offices and lean IT teams, developed for the **Cehpoint AI Engineering Internship** assessment.
+**SentinelDesk** is an installable, local-first **Agentic AI Security Operations Center (SOC) Triage Console** built for small offices and lean IT teams.
 
-## Problem Statement
+## Overview
 
-Small offices and growing engineering teams generate critical Linux authentication logs and Windows Security events every day, yet enterprise SIEM and SOAR platforms are often too expensive, complex, or cloud-dependent for small environments. Without a lightweight local triage console, multi-step security incidents—such as brute-force logins that eventually succeed, unauthorized administrator account creation, or suspicious PowerShell launches from Office documents—go unnoticed or require slow manual log inspection.
+SentinelDesk ingests Linux authentication logs and Windows Security JSONL events, runs deterministic multi-event correlation rules, executes a bounded local LangGraph + Ollama (`qwen2.5:1.5b`) triage agent with verified evidence citations, and provides an authenticated SOC analyst workbench for case review, overrides, audit timelines, and daily PDF/HTML security reporting.
 
-## Main Features
+> **Evaluator Quick Links:** See [day4/README.md](day4/README.md) for the complete Day 4 release folder, [day4/INSTALLATION.md](day4/INSTALLATION.md) for step-by-step Windows/Linux/macOS installation, [day4/DEMO_GUIDE.md](day4/DEMO_GUIDE.md) for the 13-step walkthrough, [day4/TEST_REPORT.md](day4/TEST_REPORT.md), and [day4/ACCURACY_REPORT.md](day4/ACCURACY_REPORT.md).
 
-- **Canonical Event Normalization:** Strict Pydantic v2 `CanonicalEvent` schema enforcing UTC timestamps, validated network addresses, unmodified `raw_event` preservation, and ground-truth isolation.
-- **Deterministic Synthetic Data & Validation:** Reproducible `20,000`-event dataset generator (`10,000` Linux auth/syslog + `10,000` Windows Security JSONL) with three planted malicious incidents, three benign lookalike scenarios, and separated `ground_truth.json`.
-- **Streaming, Idempotent Ingestion & SQLite Persistence:** Incremental batch ingestion into SQLite (`events` table) with deterministic UUIDv5 event IDs and full `raw_event` preservation.
-- **Deterministic Detection Rules (`SD-RULE-001`–`003`):**
-  - `SD-RULE-001`: SSH brute force followed by successful login
-  - `SD-RULE-002`: New Windows account creation followed by local Administrators escalation
-  - `SD-RULE-003`: Suspicious PowerShell execution with validated parent process ancestry
-- **FastAPI REST API & SOC Operations Terminal UI:** Versioned `/api/v1` endpoints paired with a dark React + TypeScript console featuring a live Dashboard, filterable Alert Queue, split-screen Alert Investigation Workspace with process ancestry and raw log inspection, and System Health view.
+## Architecture & Tech Stack
 
-## Technology Stack
-
-- **Backend:** Python 3.11.9, FastAPI, Uvicorn, SQLAlchemy, SQLite, Pydantic v2, Pydantic Settings, PyYAML
 - **Frontend:** React 19, TypeScript, Vite, Oxlint
-- **Testing:** Pytest, HTTPX
-- **Containerization (Planned):** Docker Compose (placeholder configuration present; Dockerfiles scheduled for upcoming packaging)
+- **Backend:** FastAPI, Uvicorn, SQLAlchemy 2.1, Pydantic v2
+- **Database:** PostgreSQL 16 (production Docker Compose) / SQLite (local development & pytest)
+- **Agent & Local LLM:** LangGraph + Ollama (`qwen2.5:1.5b`) — 100% local, zero cloud LLM calls
+- **Security:** Argon2id password hashing, `HttpOnly` signed JWT sessions with DB revocation, account lockout, actor-bound audit logs, localhost-only port bindings (`127.0.0.1`)
 
-## Day-Wise Development
+## Prerequisites
 
-| Phase | Scope | Report & Code | Status |
-| --- | --- | --- | --- |
-| **Day 1** | Foundation, canonical schema, 20k synthetic generator, Linux/Windows ingestion, SQLite persistence, `SD-RULE-001`–`003`, `/api/v1` REST API, and SOC Operations Terminal UI | [day1/README.md](day1/README.md) | Completed & Verified |
-| **Day 2** | LangGraph SOC triage agent (`qwen2.5:1.5b` via Ollama), four read-only `NullPool`-isolated tools, dynamic `event_id` enum JSON Schema grounding, deterministic post-LLM validation & targeted section repair, `UNTRIAGED` fallback, execution trace APIs, and auditable analyst overrides | [day2/README.md](day2/README.md) | Completed & Verified |
-| **Day 3+** | Daily SOC triage reports, Sigma YAML rule loader, and runnable Docker packaging | *Upcoming* | Planned |
+- **Docker** & **Docker Compose v2** (`docker compose`)
+- At least **6 GB** recommended free disk space (minimum **2.5 GB**) and **6 GB+ Docker VM RAM** recommended for smooth in-container `qwen2.5:1.5b` inference
+- For local non-Docker development: **Python 3.11+**, **Node.js 20+**
 
-## Current Project Status
+## Quick Start (One-Command Docker Installation)
 
-Day 1 and Day 2 are complete and verified (`90` backend tests passing, frontend `oxlint` and Vite production build passing, and sequential live 3-alert evaluation on local Ollama `qwen2.5:1.5b` achieving `3/3` grounded `TRIAGED` outcomes with `0` fabricated evidence IDs). See [day1/README.md](day1/README.md) for the Day 1 foundation report and [day2/README.md](day2/README.md) for the Day 2 triage agent report, validation architecture, and live test results.
+**Windows (PowerShell):**
+```powershell
+.\setup.ps1
+# Optional: .\setup.ps1 -OllamaMode docker | host
+```
+
+**Linux / macOS:**
+```bash
+chmod +x setup.sh
+./setup.sh
+# Optional: ./setup.sh --ollama-mode docker | host
+```
+
+The installer:
+1. Checks Docker, Docker Compose v2, and free disk space.
+2. Generates `.env` from `.env.example` with fresh CSPRNG `POSTGRES_PASSWORD` and `AUTH_SECRET_KEY`.
+3. Builds and starts `db` (PostgreSQL, internal-only), `ollama` (`127.0.0.1:11434`), and `app` (`127.0.0.1:8000`).
+4. Automatically initializes database tables.
+5. Pulls `qwen2.5:1.5b` once into persistent volume `sentineldesk_ollama` (skipped on subsequent restarts).
+6. Idempotently generates/ingests the 20,000-event sample dataset, runs `SD-RULE-001`..`003`, and links initial `OPEN` cases.
+7. Securely initializes the first analyst account (masked prompt, `SENTINELDESK_ADMIN_PASSWORD`, or one-time generated password — never hardcoded).
+8. Verifies `/api/v1/health` and prints `http://127.0.0.1:8000`.
+
+## Login & Analyst Initialization
+
+- Open `http://127.0.0.1:8000` and sign in with the analyst credentials initialized during setup.
+- Public self-registration is disabled. To add another local analyst:
+  ```bash
+  docker compose exec app python -m app.auth.cli create-analyst --username analyst.maya --role analyst
+  ```
+
+## Sample Data & Model Operations
+
+- **Idempotent sample loader:**
+  ```bash
+  docker compose exec app python -m app.ingestion.load_sample
+  ```
+- **Model check:**
+  ```bash
+  docker compose exec ollama ollama list
+  ```
+- **Stopping & restarting:**
+  ```bash
+  docker compose stop
+  docker compose start
+  ```
+- **Persistent Docker volumes:** `sentineldesk_pgdata`, `sentineldesk_ollama`, `sentineldesk_data`, `sentineldesk_reports`.
+
+## Running Tests & Accuracy Evaluation
+
+- **Backend tests (124 tests, offline, mocked Ollama):**
+  ```powershell
+  .\day1\backend\.venv\Scripts\python.exe -m pytest day1/backend/tests -v
+  ```
+- **Frontend lint, unit tests & production build:**
+  ```bash
+  cd day1/frontend && npm run lint && npm test && npm run build
+  ```
+- **Measured accuracy evaluation (detection + live `qwen2.5:1.5b` triage + evidence citations):**
+  ```powershell
+  .\day1\backend\.venv\Scripts\python.exe day1/scripts/evaluate_accuracy.py
+  ```
+
+## Measured Accuracy Summary (20,000-Event Dataset, `seed=42`, `qwen2.5:1.5b`)
+
+| Layer | TP | FP | FN | Precision | Recall | F1 | Accuracy |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Detection Rules (Incident-Level, N=3 malicious + 3 benign lookalikes) | 3 | 0 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| Detection Rules (20,000-Event Level) | 14 | 0 | 0 | 1.0000 | 1.0000 | 1.0000 | TN=19986/20000 |
+| LLM Triage Agent (`qwen2.5:1.5b`) | 3 | 0 | 0 | 1.0000 | 1.0000 | 1.0000 | 1.0000 |
+| Evidence Citation Correctness | 3 | 0 | 0 | — | — | — | 1.0000 |
+
+*Limitation:* Only 3 planted malicious incidents and 3 benign lookalike scenarios exist in the synthetic benchmark; real-world generalization requires larger, non-templated telemetry evaluation.
+
+## Troubleshooting
+
+- **Docker daemon not running:** Start Docker Desktop / Docker daemon before running `setup.ps1` / `setup.sh`.
+- **Port conflict on 8000 or 11434:** Update `APP_PORT` or `OLLAMA_PORT` in `.env` (and matching `CORS_ORIGINS`), then run `docker compose up -d`.
+- **Account locked (`429`):** Wait 5 minutes (`AUTH_LOCKOUT_MINUTES`) after 5 consecutive failed logins.
+
+## Documentation Index
+
+- [SECURITY.md](SECURITY.md) — Authentication, session revocation, network isolation, and limitations
+- [CHANGELOG.md](CHANGELOG.md) — Release history across Days 1–4
+- [day1/docs/installation.md](day1/docs/installation.md) — Detailed installation & Docker operations guide
+- [day1/docs/testing.md](day1/docs/testing.md) — Test suite & accuracy evaluation instructions
+- [day1/docs/ingestion.md](day1/docs/ingestion.md) — Log ingestion & canonical normalization
+- [day1/docs/detection.md](day1/docs/detection.md) — Deterministic detection rules `SD-RULE-001`–`003`

@@ -1,36 +1,102 @@
-# SentinelDesk Docker Compose Foundation (PLACEHOLDER ONLY - NOT YET RUNNABLE)
-#
-# Status:
-# - No Dockerfiles exist yet; raw python:3.11-slim / node:24-alpine images do not
-#   have backend or frontend dependencies installed, so `docker compose up` is not
-#   functional yet.
-# - `env_file` references `.env.example` as a temporary template placeholder, and
-#   the `frontend` bind mount does not yet isolate `/app/node_modules`.
-# - Dedicated Dockerfiles and runnable container packaging will be implemented later.
+# SentinelDesk Local-First Docker Compose Stack (day1/ directory variant)
+# Root docker-compose.yml is the primary entrypoint used by setup.ps1 and setup.sh.
+# All published ports bind strictly to 127.0.0.1. PostgreSQL is internal-only.
 
 services:
-  backend:
-    image: python:3.11-slim
-    container_name: sentineldesk-backend
-    working_dir: /app
-    env_file:
-      - .env.example
-    ports:
-      - "8000:8000"
+  db:
+    image: postgres:16-alpine
+    container_name: sentineldesk-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sentineldesk}
+      POSTGRES_USER: ${POSTGRES_USER:-sentineldesk}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
     volumes:
-      - ./backend:/app
-      - ./data:/app/data
-      - ./reports:/app/reports
-    command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
+      - sentineldesk_pgdata:/var/lib/postgresql/data
+    networks:
+      - sentineldesk_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sentineldesk} -d ${POSTGRES_DB:-sentineldesk}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 5s
 
-  frontend:
-    image: node:24-alpine
-    container_name: sentineldesk-frontend
-    working_dir: /app
+  ollama:
+    image: ollama/ollama:latest
+    container_name: sentineldesk-ollama
+    restart: unless-stopped
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "2048"
+      OLLAMA_NUM_PARALLEL: "1"
+      OLLAMA_MAX_LOADED_MODELS: "1"
+      OLLAMA_KEEP_ALIVE: "10m"
     ports:
-      - "5173:5173"
+      - "127.0.0.1:${OLLAMA_PORT:-11434}:11434"
     volumes:
-      - ./frontend:/app
+      - sentineldesk_ollama:/root/.ollama
+    networks:
+      - sentineldesk_net
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 15s
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ""
+    container_name: sentineldesk-app
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_PORT:-8000}:8000"
+    environment:
+      APP_NAME: ${APP_NAME:-SentinelDesk}
+      APP_VERSION: ${APP_VERSION:-0.1.0}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sentineldesk}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@db:5432/${POSTGRES_DB:-sentineldesk}
+      AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:?AUTH_SECRET_KEY must be set in .env}
+      AUTH_SESSION_COOKIE_NAME: ${AUTH_SESSION_COOKIE_NAME:-sentineldesk_session}
+      AUTH_SESSION_TTL_MINUTES: ${AUTH_SESSION_TTL_MINUTES:-480}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_MAX_FAILED_ATTEMPTS: ${AUTH_MAX_FAILED_ATTEMPTS:-5}
+      AUTH_LOCKOUT_MINUTES: ${AUTH_LOCKOUT_MINUTES:-5}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://127.0.0.1:8000","http://localhost:8000"]}
+      OLLAMA_BASE_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:1.5b}
+      AGENT_MODEL_TIMEOUT_SECONDS: ${AGENT_MODEL_TIMEOUT_SECONDS:-60.0}
+      AGENT_TOOL_TIMEOUT_SECONDS: ${AGENT_TOOL_TIMEOUT_SECONDS:-5.0}
+      AGENT_MAX_TOOL_CALLS: ${AGENT_MAX_TOOL_CALLS:-6}
+      SERVE_FRONTEND: "true"
+      FRONTEND_DIST_DIR: /app/frontend/dist
+    volumes:
+      - sentineldesk_data:/app/data/generated
+      - sentineldesk_reports:/app/reports
+      - ./data/reputation:/app/data/reputation:ro
     depends_on:
-      - backend
-    command: ["npm", "run", "dev", "--", "--host", "0.0.0.0"]
+      db:
+        condition: service_healthy
+      ollama:
+        condition: service_healthy
+    networks:
+      - sentineldesk_net
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+networks:
+  sentineldesk_net:
+    driver: bridge
+
+volumes:
+  sentineldesk_pgdata:
+  sentineldesk_ollama:
+  sentineldesk_data:
+  sentineldesk_reports:

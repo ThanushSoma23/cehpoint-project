@@ -2,6 +2,7 @@ import type {
   AlertDetailResponse,
   AlertEvidenceResponse,
   AlertQueryParams,
+  AuthStatusResponse,
   CaseCommentItem,
   CaseDetailResponse,
   CaseEvidenceResponse,
@@ -15,6 +16,8 @@ import type {
   EvidenceEventItem,
   ExecutionTraceResponse,
   InvestigateAlertResponse,
+  LoginPayload,
+  LogoutResponse,
   PaginatedAlertsResponse,
   PaginatedCasesResponse,
   ReopenCasePayload,
@@ -23,6 +26,12 @@ import type {
 
 const RAW_API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL ?? '').trim()
 export const API_BASE_URL = RAW_API_BASE_URL.replace(/\/+$/, '')
+
+let unauthorizedListener: (() => void) | null = null
+
+export function setUnauthorizedListener(listener: (() => void) | null): void {
+  unauthorizedListener = listener
+}
 
 export class ApiError extends Error {
   readonly status: number | null
@@ -57,13 +66,15 @@ async function requestJson<T>(
     method?: 'GET' | 'POST' | 'PATCH'
     body?: unknown
     signal?: AbortSignal
+    notifyOn401?: boolean
   } = {},
 ): Promise<T> {
-  const { method = 'GET', body, signal } = options
+  const { method = 'GET', body, signal, notifyOn401 = true } = options
   let response: Response
   try {
     response = await fetch(url, {
       method,
+      credentials: 'include',
       headers:
         body !== undefined
           ? { Accept: 'application/json', 'Content-Type': 'application/json' }
@@ -83,6 +94,9 @@ async function requestJson<T>(
   }
 
   if (!response.ok) {
+    if (response.status === 401 && notifyOn401 && unauthorizedListener) {
+      unauthorizedListener()
+    }
     let detail = `Request failed with HTTP ${response.status}`
     try {
       const payload = (await response.json()) as { detail?: unknown }
@@ -101,6 +115,28 @@ async function requestJson<T>(
   }
 
   return (await response.json()) as T
+}
+
+export function fetchAuthMe(signal?: AbortSignal): Promise<AuthStatusResponse> {
+  return requestJson<AuthStatusResponse>(buildUrl('/api/v1/auth/me'), {
+    signal,
+    notifyOn401: false,
+  })
+}
+
+export function loginAnalyst(payload: LoginPayload): Promise<AuthStatusResponse> {
+  return requestJson<AuthStatusResponse>(buildUrl('/api/v1/auth/login'), {
+    method: 'POST',
+    body: payload,
+    notifyOn401: false,
+  })
+}
+
+export function logoutAnalyst(): Promise<LogoutResponse> {
+  return requestJson<LogoutResponse>(buildUrl('/api/v1/auth/logout'), {
+    method: 'POST',
+    notifyOn401: false,
+  })
 }
 
 export function fetchDashboardStats(signal?: AbortSignal): Promise<DashboardStatsResponse> {

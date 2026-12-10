@@ -1,15 +1,22 @@
 """Application configuration settings for SentinelDesk."""
 
+import ipaddress
 from pathlib import Path
-from urllib.parse import urlencode
+import secrets
+from urllib.parse import urlencode, urlparse
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
 # Resolve project root (day1/) independently of the current working directory.
 BASE_DIR = Path(__file__).resolve().parents[2]
 DEFAULT_DATABASE_PATH = BASE_DIR / "data" / "sentineldesk.db"
+
+_LOCAL_OLLAMA_HOSTS = frozenset({"127.0.0.1", "localhost", "::1", "ollama", "host.docker.internal"})
+_INSECURE_SECRET_PLACEHOLDERS = frozenset(
+    {"", "changeme", "change-me", "replace-me", "secret", "dev-secret", "insecure"}
+)
 
 
 def is_in_memory_sqlite_url(database_url: str) -> bool:
@@ -42,6 +49,21 @@ def resolve_database_url(database_url: str, base_dir: Path = BASE_DIR) -> str:
     return resolved_url
 
 
+def is_local_ollama_url(url_value: str) -> bool:
+    """Return True when the URL targets a local or private Docker Ollama endpoint."""
+    parsed = urlparse(url_value.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    if host in _LOCAL_OLLAMA_HOSTS:
+        return True
+    try:
+        ip_obj = ipaddress.ip_address(host)
+        return ip_obj.is_loopback
+    except ValueError:
+        return False
+
+
 class Settings(BaseSettings):
     """Core runtime configuration loaded from environment variables."""
 
@@ -58,9 +80,18 @@ class Settings(BaseSettings):
     agent_tool_timeout_seconds: float = 5.0
     agent_max_tool_calls: int = 6
     reputation_data_dir: Path = BASE_DIR / "data" / "reputation"
+    allow_external_llm: bool = False
+
+    # Day 4: Analyst authentication & local-first security settings
+    auth_secret_key: str | None = None
+    auth_session_cookie_name: str = "sentineldesk_session"
+    auth_session_ttl_minutes: int = Field(default=480, ge=5, le=10080)
+    auth_cookie_secure: bool = False
+    auth_max_failed_attempts: int = Field(default=5, ge=3, le=20)
+    auth_lockout_minutes: int = Field(default=5, ge=1, le=120)
 
     model_config = SettingsConfigDict(
-        env_file=BASE_DIR / ".env",
+        env_file=(BASE_DIR.parent / ".env", BASE_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -69,6 +100,30 @@ class Settings(BaseSettings):
     @classmethod
     def _resolve_relative_sqlite_url(cls, value: str) -> str:
         return resolve_database_url(value)
+
+    @field_validator("ollama_base_url", mode="after")
+    @classmethod
+    def _enforce_local_ollama_url(cls, value: str) -> str:
+        cleaned = value.strip().rstrip("/")
+        if not is_local_ollama_url(cleaned):
+            raise ValueError(
+                "OLLAMA_BASE_URL must point to a local host (127.0.0.1, localhost, ::1, or internal 'ollama' service)."
+            )
+        return cleaned
+
+    def resolve_signing_secret(self) -> str:
+        """Return configured signing secret, or fail closed in production if weak/missing."""
+        raw = (self.auth_secret_key or "").strip()
+        is_prod = self.environment.strip().lower() == "production"
+        if raw.lower() in _INSECURE_SECRET_PLACEHOLDERS or len(raw) < 32:
+            if is_prod:
+                raise RuntimeError(
+                    "AUTH_SECRET_KEY must be set to a random secret of at least 32 characters in production."
+                )
+            if not hasattr(self, "_ephemeral_dev_secret"):
+                object.__setattr__(self, "_ephemeral_dev_secret", secrets.token_urlsafe(48))
+            return getattr(self, "_ephemeral_dev_secret")
+        return raw
 
 
 settings = Settings()

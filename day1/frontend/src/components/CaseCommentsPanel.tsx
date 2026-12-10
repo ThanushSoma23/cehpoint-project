@@ -18,7 +18,7 @@ export function CaseCommentsPanel({
   defaultAuthor,
   onCommentAdded,
 }: CaseCommentsPanelProps) {
-  const [author, setAuthor] = useState(defaultAuthor || 'soc_analyst')
+  const author = (defaultAuthor || 'soc_analyst').trim() || 'soc_analyst'
   const [content, setContent] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -33,7 +33,7 @@ export function CaseCommentsPanel({
     setErrorMsg(null)
     try {
       await addCaseComment(caseId, {
-        author: author.trim() || 'soc_analyst',
+        author,
         content: content.trim(),
       })
       setContent('')
@@ -81,16 +81,7 @@ export function CaseCommentsPanel({
       <form className="workflow-form" style={{ marginTop: 14 }} onSubmit={handleSubmit}>
         {errorMsg && <StateBanner kind="error" title="Could not save comment" message={errorMsg} />}
         <div className="workflow-form__row">
-          <label className="field" style={{ maxWidth: 240 }}>
-            <span className="field__label">Author</span>
-            <input
-              type="text"
-              className="input"
-              value={author}
-              onChange={(e) => setAuthor(e.target.value)}
-              placeholder="soc_analyst"
-            />
-          </label>
+          <span className="code-pill">Posting as: {author}</span>
         </div>
         <label className="field">
           <span className="field__label">Add Permanent Investigation Note</span>

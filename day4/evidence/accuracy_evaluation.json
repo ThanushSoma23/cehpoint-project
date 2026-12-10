@@ -1,0 +1,144 @@
+{
+  "evaluated_at": "2026-12-10T17:59:02.921714+00:00",
+  "dataset_total_events": 20000,
+  "ground_truth_version": "0.1.0",
+  "ground_truth_seed": 42,
+  "ollama_model": "qwen2.5:1.5b",
+  "ollama_status": "Ollama ready with model 'qwen2.5:1.5b'",
+  "detection_rule_metrics": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0,
+    "per_incident_accuracy": 1.0
+  },
+  "event_level_20k_metrics": {
+    "tp": 14,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0,
+    "tn": 19986,
+    "total_events": 20000
+  },
+  "agent_triage_metrics": {
+    "tp": 3,
+    "fp": 0,
+    "fn": 0,
+    "precision": 1.0,
+    "recall": 1.0,
+    "f1_score": 1.0,
+    "per_incident_accuracy": 1.0
+  },
+  "evidence_citation_metrics": {
+    "incidents_with_verified_citations": 3,
+    "total_malicious_incidents": 3,
+    "citation_accuracy": 1.0
+  },
+  "planted_incident_results": [
+    {
+      "incident_id": "INC-001",
+      "expected_incident_type": "brute_force_then_success",
+      "expected_rule_id": "SD-RULE-001",
+      "expected_host": "bastion-01",
+      "detected": true,
+      "detection_status": "TP",
+      "matched_alert_id": "c82f540c-dcf6-536c-8c87-13b13c7d7f72",
+      "triage_run_status": "completed",
+      "ai_verdict": "suspicious",
+      "ai_severity": "high",
+      "ai_confidence": 0.85,
+      "triage_correct": true,
+      "triage_fp_fn_status": "TP",
+      "cited_event_ids": [
+        "072bada1-8292-543b-83b9-f5c74491c416"
+      ],
+      "citations_exist_in_db": true,
+      "citations_match_ground_truth_events": true,
+      "evidence_citation_correct": true
+    },
+    {
+      "incident_id": "INC-002",
+      "expected_incident_type": "new_admin_account",
+      "expected_rule_id": "SD-RULE-002",
+      "expected_host": "WIN-DC-01",
+      "detected": true,
+      "detection_status": "TP",
+      "matched_alert_id": "ab8482c9-2862-5a42-a89a-fce626df7f87",
+      "triage_run_status": "completed",
+      "ai_verdict": "suspicious",
+      "ai_severity": "high",
+      "ai_confidence": 0.85,
+      "triage_correct": true,
+      "triage_fp_fn_status": "TP",
+      "cited_event_ids": [
+        "68320dff-bf3b-5eb9-a8ff-dcae29d9b9c9",
+        "df3d9ba7-7e38-5694-80cb-b97ac0ca4c30"
+      ],
+      "citations_exist_in_db": true,
+      "citations_match_ground_truth_events": true,
+      "evidence_citation_correct": true
+    },
+    {
+      "incident_id": "INC-003",
+      "expected_incident_type": "suspicious_powershell_execution",
+      "expected_rule_id": "SD-RULE-003",
+      "expected_host": "WS-FIN-014",
+      "detected": true,
+      "detection_status": "TP",
+      "matched_alert_id": "abb9d96c-aad6-5759-952e-8776c2467f39",
+      "triage_run_status": "completed",
+      "ai_verdict": "suspicious",
+      "ai_severity": "high",
+      "ai_confidence": 0.85,
+      "triage_correct": true,
+      "triage_fp_fn_status": "TP",
+      "cited_event_ids": [
+        "4fbd2217-34b7-5446-b7f8-b0cacea187d7",
+        "894131ef-00b5-5973-9772-4471bd3e60b7",
+        "07e89eeb-5809-521e-9e37-3b84659a71e9"
+      ],
+      "citations_exist_in_db": true,
+      "citations_match_ground_truth_events": true,
+      "evidence_citation_correct": true
+    }
+  ],
+  "benign_lookalike_results": [
+    {
+      "incident_id": "BENIGN-001",
+      "scenario_type": "failed_logins_without_success",
+      "lookalike_for_rule_id": "SD-RULE-001",
+      "expected_host": "web-prod-01",
+      "excluded_cleanly": true,
+      "fp_fn_status": "TN",
+      "false_positive_alert_ids": []
+    },
+    {
+      "incident_id": "BENIGN-002",
+      "scenario_type": "legitimate_non_admin_account_creation",
+      "lookalike_for_rule_id": "SD-RULE-002",
+      "expected_host": "WIN-DC-01",
+      "excluded_cleanly": true,
+      "fp_fn_status": "TN",
+      "false_positive_alert_ids": []
+    },
+    {
+      "incident_id": "BENIGN-003",
+      "scenario_type": "ordinary_powershell_execution",
+      "lookalike_for_rule_id": "SD-RULE-003",
+      "expected_host": "WS-FIN-014",
+      "excluded_cleanly": true,
+      "fp_fn_status": "TN",
+      "false_positive_alert_ids": []
+    }
+  ],
+  "unexpected_alerts": [],
+  "limitations": [
+    "Only 3 planted malicious incidents and 3 benign lookalike scenarios exist in the synthetic dataset; precision/recall/F1 on N=3 have wide statistical uncertainty.",
+    "Synthetic logs generated with seed=42 follow fixed templates and do not capture adversarial evasion or noisy multi-host lateral movement.",
+    "Small local 1.5B parameter LLM (qwen2.5:1.5b) performance may vary on ambiguous or novel real-world alerts outside deterministic rule patterns."
+  ]
+}

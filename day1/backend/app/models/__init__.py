@@ -2,6 +2,7 @@
 
 from app.models.agent_run import AgentRun, AgentToolCall
 from app.models.alert import Alert
+from app.models.analyst import AnalystSession, AnalystUser
 from app.models.audit_log import AuditLog
 from app.models.case import Case
 from app.models.case_comment import CaseComment
@@ -12,6 +13,8 @@ __all__ = [
     "AgentRun",
     "AgentToolCall",
     "Alert",
+    "AnalystSession",
+    "AnalystUser",
     "AuditLog",
     "Case",
     "CaseComment",

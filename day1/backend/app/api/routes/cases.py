@@ -4,7 +4,9 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.orm import Session
 
 from app.agent.graph import AlertNotFoundError
+from app.auth.security import get_current_analyst
 from app.database import get_db
+from app.models.analyst import AnalystUser
 from app.schemas.investigation import (
     AnalystCaseOverrideRequest,
     CaseCommentItem,
@@ -40,11 +42,17 @@ router = APIRouter(prefix="/cases", tags=["cases"])
 @router.post("", response_model=CaseDetailResponse, status_code=status.HTTP_201_CREATED)
 def create_case_endpoint(
     payload: CreateCaseRequest,
+    current_analyst: AnalystUser = Depends(get_current_analyst),
     db: Session = Depends(get_db),
 ) -> CaseDetailResponse:
     """Create a SOC case linked 1-to-1 to an alert, preventing duplicate cases."""
     try:
-        return create_case_for_alert(db, payload)
+        return create_case_for_alert(
+            db,
+            payload,
+            actor_username=current_analyst.username,
+            analyst_id=current_analyst.analyst_id,
+        )
     except AlertNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except DuplicateCaseError as exc:
@@ -97,11 +105,18 @@ def get_case_detail_endpoint(
 def override_case_endpoint(
     case_id: str,
     payload: AnalystCaseOverrideRequest,
+    current_analyst: AnalystUser = Depends(get_current_analyst),
     db: Session = Depends(get_db),
 ) -> CaseDetailResponse:
     """Apply an auditable analyst decision, assignment, or status update to a SOC case."""
     try:
-        return apply_analyst_case_override(db, case_id, payload)
+        return apply_analyst_case_override(
+            db,
+            case_id,
+            payload,
+            actor_username=current_analyst.username,
+            analyst_id=current_analyst.analyst_id,
+        )
     except CaseNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except InvalidCaseTransitionError as exc:
@@ -112,11 +127,18 @@ def override_case_endpoint(
 def close_case_endpoint(
     case_id: str,
     payload: CloseCaseRequest,
+    current_analyst: AnalystUser = Depends(get_current_analyst),
     db: Session = Depends(get_db),
 ) -> CaseDetailResponse:
     """Close a SOC case with a mandatory reason, final analyst verdict, and closing notes."""
     try:
-        return close_case(db, case_id, payload)
+        return close_case(
+            db,
+            case_id,
+            payload,
+            actor_username=current_analyst.username,
+            analyst_id=current_analyst.analyst_id,
+        )
     except CaseNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except InvalidCaseTransitionError as exc:
@@ -127,11 +149,18 @@ def close_case_endpoint(
 def reopen_case_endpoint(
     case_id: str,
     payload: ReopenCaseRequest,
+    current_analyst: AnalystUser = Depends(get_current_analyst),
     db: Session = Depends(get_db),
 ) -> CaseDetailResponse:
     """Reopen a closed SOC case while preserving its closure history."""
     try:
-        return reopen_case(db, case_id, payload)
+        return reopen_case(
+            db,
+            case_id,
+            payload,
+            actor_username=current_analyst.username,
+            analyst_id=current_analyst.analyst_id,
+        )
     except CaseNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except InvalidCaseTransitionError as exc:
@@ -158,11 +187,18 @@ def list_case_comments_endpoint(
 def add_case_comment_endpoint(
     case_id: str,
     payload: CreateCaseCommentRequest,
+    current_analyst: AnalystUser = Depends(get_current_analyst),
     db: Session = Depends(get_db),
 ) -> CaseCommentItem:
     """Persist an immutable analyst comment on a case and record an audit entry."""
     try:
-        return add_case_comment(db, case_id, payload)
+        return add_case_comment(
+            db,
+            case_id,
+            payload,
+            actor_username=current_analyst.username,
+            analyst_id=current_analyst.analyst_id,
+        )
     except CaseNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 

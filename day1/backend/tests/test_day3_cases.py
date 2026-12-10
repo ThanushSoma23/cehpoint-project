@@ -21,6 +21,7 @@ from app.models.alert import Alert  # noqa: E402
 from app.models.audit_log import AuditLog  # noqa: E402
 from app.models.case import Case  # noqa: E402
 from app.models.event import Event  # noqa: E402
+from tests._auth_helpers import login_test_analyst  # noqa: E402
 
 
 @pytest.fixture()
@@ -42,6 +43,7 @@ def day3_client(tmp_path: Path):
     try:
         with TestSessionLocal() as db:
             with TestClient(app) as client:
+                login_test_analyst(client, db)
                 yield client, db, test_engine
     finally:
         app.dependency_overrides.clear()
@@ -342,6 +344,7 @@ def test_comments_closure_reopening_and_timeline_ordering(day3_client) -> None:
     assert blocked_patch.status_code == 400
 
     # Reopen closed case -> preserves closure_history and logs audit record.
+    login_test_analyst(client, db, username="lead.priya")
     reopen_resp = client.post(
         f"/api/v1/cases/{case_row.case_id}/reopen",
         json={

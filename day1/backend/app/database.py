@@ -25,16 +25,28 @@ def _ensure_sqlite_directory(database_url: str) -> None:
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
 
 
+def _normalize_driver_url(database_url: str) -> str:
+    """Map plain postgresql:// URLs to psycopg v3 driver when psycopg2 is absent."""
+    url = make_url(database_url)
+    if url.drivername == "postgresql":
+        return url.set(drivername="postgresql+psycopg").render_as_string(hide_password=False)
+    return database_url
+
+
 def create_db_engine(database_url: str) -> Engine:
     """Create a configured SQLAlchemy engine for the given database URL."""
-    resolved_url = resolve_database_url(database_url)
+    resolved_url = _normalize_driver_url(resolve_database_url(database_url))
     is_sqlite = _is_sqlite_url(resolved_url)
     connect_args = {"check_same_thread": False} if is_sqlite else {}
 
     if is_sqlite:
         _ensure_sqlite_directory(resolved_url)
 
-    db_engine = create_engine(resolved_url, connect_args=connect_args)
+    engine_kwargs: dict[str, object] = {"connect_args": connect_args}
+    if not is_sqlite:
+        engine_kwargs["pool_pre_ping"] = True
+
+    db_engine = create_engine(resolved_url, **engine_kwargs)
 
     if is_sqlite:
         is_memory = is_in_memory_sqlite_url(resolved_url)

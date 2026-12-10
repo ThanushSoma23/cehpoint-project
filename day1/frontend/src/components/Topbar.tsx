@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-import type { SystemHealthResponse } from '../types/soc'
+import type { AnalystProfile, SystemHealthResponse } from '../types/soc'
 import { SearchIcon } from './Icons'
 import type { NavPage } from './Sidebar'
 
@@ -12,7 +12,9 @@ interface TopbarProps {
   healthError: boolean
   healthChecking: boolean
   environmentLabel: string
+  analyst: AnalystProfile | null
   onGlobalSearch: (term: string) => void
+  onLogout: () => void
 }
 
 function getPageHeader(
@@ -60,7 +62,9 @@ export function Topbar({
   healthError,
   healthChecking,
   environmentLabel,
+  analyst,
   onGlobalSearch,
+  onLogout,
 }: TopbarProps) {
   const [searchDraft, setSearchDraft] = useState('')
   const { title, crumbs } = getPageHeader(currentPage, selectedAlertId, selectedCaseId)
@@ -139,6 +143,21 @@ export function Topbar({
           <span className="sys-pill" title="Active Vite runtime environment">
             ENV: {environmentLabel}
           </span>
+
+          {analyst && (
+            <>
+              <span className="sys-pill sys-pill--ok" title={`Signed in as ${analyst.display_name} (${analyst.role})`}>
+                Analyst: {analyst.username}
+              </span>
+              <button
+                type="button"
+                className="btn btn--xs btn--ghost"
+                onClick={onLogout}
+              >
+                Logout
+              </button>
+            </>
+          )}
         </div>
       </div>
     </header>

@@ -17,6 +17,7 @@ from app.database import create_db_engine, get_db, init_db  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models.alert import Alert  # noqa: E402
 from app.models.case import Case  # noqa: E402
+from tests._auth_helpers import login_test_analyst  # noqa: E402
 
 
 @pytest.fixture()
@@ -37,6 +38,7 @@ def report_client(tmp_path: Path):
     try:
         with TestSessionLocal() as db:
             with TestClient(app) as client:
+                login_test_analyst(client, db)
                 yield client, db
     finally:
         app.dependency_overrides.clear()

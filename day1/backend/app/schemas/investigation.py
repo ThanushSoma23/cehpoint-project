@@ -1,6 +1,7 @@
 """Pydantic request and response schemas for SOC investigations, cases, workflow, and traces."""
 
 from datetime import datetime
+import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -233,7 +234,13 @@ class CaseTimelineResponse(BaseModel):
 class InvestigateAlertRequest(BaseModel):
     """Optional parameters when starting an alert triage investigation."""
 
-    model: str | None = Field(default=None, description="Override Ollama model name.")
+    model_config = ConfigDict(extra="forbid")
+
+    model: str | None = Field(
+        default=None,
+        max_length=128,
+        description="Override Ollama model name.",
+    )
     model_timeout_seconds: float | None = Field(
         default=None,
         gt=0.1,
@@ -252,6 +259,18 @@ class InvestigateAlertRequest(BaseModel):
         le=6,
         description="Maximum tool calls allowed (capped at 6).",
     )
+
+    @field_validator("model")
+    @classmethod
+    def _validate_model_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9._:/-]{1,128}", cleaned):
+            raise ValueError("Invalid Ollama model name format.")
+        return cleaned
 
 
 class InvestigateAlertResponse(BaseModel):

@@ -8,9 +8,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from app.agent.graph import AlertNotFoundError
+from app.auth.security import get_current_analyst
 from app.database import get_db
 from app.detection.rules import get_default_rules
 from app.models.alert import Alert
+from app.models.analyst import AnalystUser
 from app.models.event import Event
 from app.schemas.alert import (
     AlertDetailResponse,
@@ -271,12 +273,19 @@ async def investigate_alert_endpoint(
         description="Run investigation asynchronously in the background and return 202 Accepted.",
     ),
     request: InvestigateAlertRequest | None = Body(default=None),
+    current_analyst: AnalystUser = Depends(get_current_analyst),
     db: Session = Depends(get_db),
 ) -> InvestigateAlertResponse:
     """Start a LangGraph SOC triage investigation for an alert (with UNTRIAGED fallback)."""
     if background:
         try:
-            run_id = create_pending_agent_run(db, alert_id, request=request)
+            run_id = create_pending_agent_run(
+                db,
+                alert_id,
+                request=request,
+                initiated_by=current_analyst.username,
+                analyst_id=current_analyst.analyst_id,
+            )
         except AlertNotFoundError as exc:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)
@@ -306,7 +315,13 @@ async def investigate_alert_endpoint(
         )
 
     try:
-        outcome = await run_alert_investigation(db, alert_id, request=request)
+        outcome = await run_alert_investigation(
+            db,
+            alert_id,
+            request=request,
+            initiated_by=current_analyst.username,
+            analyst_id=current_analyst.analyst_id,
+        )
     except AlertNotFoundError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
 

@@ -347,3 +347,27 @@ export interface DailySecurityReportResponse {
   recommended_actions: string[]
   available_dates: string[]
 }
+
+export interface AnalystProfile {
+  analyst_id: string
+  username: string
+  display_name: string
+  role: string
+  last_login_at: string | null
+}
+
+export interface AuthStatusResponse {
+  authenticated: boolean
+  analyst: AnalystProfile
+  expires_at: string
+}
+
+export interface LoginPayload {
+  username: string
+  password: string
+}
+
+export interface LogoutResponse {
+  authenticated: boolean
+  message: string
+}

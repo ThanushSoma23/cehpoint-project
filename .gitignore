@@ -17,10 +17,17 @@ __pycache__/
 .coverage
 htmlcov/
 
-# Environment variables (preserve .env.example)
+# Environment variables and secrets (preserve .env.example)
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+*.crt
+*.p12
+*.secret
+*.token
+*credentials*
 
 # SQLite database files
 *.db
@@ -34,6 +41,7 @@ htmlcov/
 node_modules/
 dist/
 dist-ssr/
+build/
 *.local
 
 # Local LLM / ML model artifacts (do not match backend/app/models/)
@@ -56,6 +64,9 @@ dist-ssr/
 .DS_Store
 Thumbs.db
 
-# Temporary logs
+# Temporary logs and scratch artifacts
 *.log
+*.tmp
+*.bak
 logs/
+tmp/

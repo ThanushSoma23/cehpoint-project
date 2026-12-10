@@ -23,12 +23,14 @@ import { formatDuration, formatUtcTimestamp } from '../utils/format'
 
 interface CaseDetailPageProps {
   caseId: string
+  currentAnalystUsername?: string
   onBackToCases: () => void
   onOpenAlert: (alertId: string) => void
 }
 
 export function CaseDetailPage({
   caseId,
+  currentAnalystUsername,
   onBackToCases,
   onOpenAlert,
 }: CaseDetailPageProps) {
@@ -220,7 +222,11 @@ export function CaseDetailPage({
           </section>
 
           {/* 2. Analyst Decision vs AI Assessment & Case Lifecycle Controls */}
-          <AnalystDecisionPanel caseData={data.caseData} onUpdated={reload} />
+          <AnalystDecisionPanel
+            caseData={data.caseData}
+            currentAnalystUsername={currentAnalystUsername}
+            onUpdated={reload}
+          />
 
           {/* 3. AI Structured Triage Breakdown (Confirmed Evidence vs Inferences/Unknowns/Actions) */}
           <section className="panel" aria-label="AI Triage Findings">
@@ -420,7 +426,7 @@ export function CaseDetailPage({
           <CaseCommentsPanel
             caseId={data.caseData.case_id}
             comments={data.caseData.comments}
-            defaultAuthor={data.caseData.assigned_analyst}
+            defaultAuthor={currentAnalystUsername || data.caseData.assigned_analyst}
             onCommentAdded={reload}
           />
 

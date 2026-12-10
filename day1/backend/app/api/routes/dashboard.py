@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.auth.security import get_current_analyst
 from app.config import settings
 from app.database import get_db
 from app.models.alert import Alert
@@ -13,7 +14,11 @@ from app.schemas.alert import DashboardStatsResponse
 router = APIRouter(tags=["dashboard"])
 
 
-@router.get("/dashboard/stats", response_model=DashboardStatsResponse)
+@router.get(
+    "/dashboard/stats",
+    response_model=DashboardStatsResponse,
+    dependencies=[Depends(get_current_analyst)],
+)
 def get_dashboard_stats(db: Session = Depends(get_db)) -> DashboardStatsResponse:
     """Return real database-backed event and alert counts for the SOC dashboard."""
     total_events = db.scalar(select(func.count()).select_from(Event)) or 0

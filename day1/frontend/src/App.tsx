@@ -1,8 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
 
 import './App.css'
-import { fetchSystemHealth } from './api/client'
+import {
+  fetchAuthMe,
+  fetchSystemHealth,
+  logoutAnalyst,
+  setUnauthorizedListener,
+} from './api/client'
 import { type NavPage, Sidebar } from './components/Sidebar'
+import { StateBanner } from './components/StateBanner'
 import { Topbar } from './components/Topbar'
 import { useAsyncData } from './hooks/useAsyncData'
 import { AlertDetailPage } from './pages/AlertDetailPage'
@@ -10,8 +16,10 @@ import { AlertsPage } from './pages/AlertsPage'
 import { CaseDetailPage } from './pages/CaseDetailPage'
 import { CasesPage } from './pages/CasesPage'
 import { DashboardPage } from './pages/DashboardPage'
+import { LoginPage } from './pages/LoginPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { SystemHealthPage } from './pages/SystemHealthPage'
+import type { AnalystProfile } from './types/soc'
 
 type RouteState =
   | { page: 'dashboard' }
@@ -86,6 +94,9 @@ function App() {
   })
   const [globalSearchQuery, setGlobalSearchQuery] = useState('')
   const [globalSearchNonce, setGlobalSearchNonce] = useState(0)
+  const [analyst, setAnalyst] = useState<AnalystProfile | null>(null)
+  const [authChecking, setAuthChecking] = useState(true)
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null)
 
   const healthFetcher = useCallback((signal: AbortSignal) => fetchSystemHealth(signal), [])
   const {
@@ -94,6 +105,45 @@ function App() {
     loading: healthChecking,
     reload: reloadHealth,
   } = useAsyncData('shell-health', healthFetcher)
+
+  useEffect(() => {
+    setUnauthorizedListener(() => {
+      setAnalyst(null)
+      setSessionNotice('Your session expired or was signed out. Please sign in again.')
+    })
+    return () => setUnauthorizedListener(null)
+  }, [])
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchAuthMe(controller.signal)
+      .then((res) => {
+        setAnalyst(res.analyst)
+        setSessionNotice(null)
+      })
+      .catch((err) => {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return
+        }
+        setAnalyst(null)
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setAuthChecking(false)
+        }
+      })
+    return () => controller.abort()
+  }, [])
+
+  const handleLogout = async () => {
+    try {
+      await logoutAnalyst()
+    } catch {
+      // Clear local session view even if session already expired.
+    }
+    setAnalyst(null)
+    setSessionNotice('Signed out cleanly.')
+  }
 
   useEffect(() => {
     const onHashChange = () => {
@@ -130,6 +180,35 @@ function App() {
   const activeCaseId = route.page === 'case-detail' ? route.caseId : lastSelectedCaseId
   const currentPage: NavPage = route.page
 
+  if (authChecking) {
+    return (
+      <div className="login-shell">
+        <div className="login-card">
+          <StateBanner
+            kind="loading"
+            title="Verifying analyst session..."
+            message="Checking local SentinelDesk authentication state."
+          />
+        </div>
+      </div>
+    )
+  }
+
+  if (!analyst) {
+    return (
+      <LoginPage
+        health={health}
+        healthError={healthErrorObj !== null}
+        sessionNotice={sessionNotice}
+        onAuthenticated={(loggedInAnalyst) => {
+          setAnalyst(loggedInAnalyst)
+          setSessionNotice(null)
+          reloadHealth()
+        }}
+      />
+    )
+  }
+
   return (
     <div className="terminal-shell">
       <Sidebar
@@ -156,7 +235,9 @@ function App() {
           healthError={healthErrorObj !== null}
           healthChecking={healthChecking}
           environmentLabel={ENVIRONMENT_LABEL}
+          analyst={analyst}
           onGlobalSearch={handleGlobalSearch}
+          onLogout={handleLogout}
         />
 
         <main className="main-content">
@@ -190,6 +271,7 @@ function App() {
           {route.page === 'case-detail' && (
             <CaseDetailPage
               caseId={route.caseId}
+              currentAnalystUsername={analyst.username}
               onBackToCases={() => navigate({ page: 'cases' })}
               onOpenAlert={(alertId) => navigate({ page: 'alert-detail', alertId })}
             />

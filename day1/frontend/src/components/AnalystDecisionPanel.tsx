@@ -9,6 +9,7 @@ import { StatusBadge } from './StatusBadge'
 
 interface AnalystDecisionPanelProps {
   caseData: CaseDetailResponse
+  currentAnalystUsername?: string
   onUpdated: () => void
 }
 
@@ -36,8 +37,12 @@ const VERDICT_OPTIONS: Array<{ value: CaseVerdict; label: string }> = [
   { value: 'unknown', label: 'unknown' },
 ]
 
-export function AnalystDecisionPanel({ caseData, onUpdated }: AnalystDecisionPanelProps) {
-  const [actor, setActor] = useState(caseData.assigned_analyst || 'soc_analyst')
+export function AnalystDecisionPanel({
+  caseData,
+  currentAnalystUsername,
+  onUpdated,
+}: AnalystDecisionPanelProps) {
+  const effectiveActor = currentAnalystUsername || caseData.assigned_analyst || 'soc_analyst'
   const [assigneeInput, setAssigneeInput] = useState(caseData.assigned_analyst || '')
   const [statusInput, setStatusInput] = useState<CaseStatus>(
     (ACTIVE_STATUS_OPTIONS.includes(caseData.status as CaseStatus)
@@ -66,7 +71,6 @@ export function AnalystDecisionPanel({ caseData, onUpdated }: AnalystDecisionPan
   const [successMsg, setSuccessMsg] = useState<string | null>(null)
 
   const isClosed = caseData.status === 'CLOSED'
-  const effectiveActor = actor.trim() || 'soc_analyst'
 
   const runMutation = async (fn: () => Promise<unknown>, okText: string) => {
     setSubmitting(true)
@@ -211,16 +215,9 @@ export function AnalystDecisionPanel({ caseData, onUpdated }: AnalystDecisionPan
           </p>
         </div>
         <div className="inline-actions">
-          <label className="inline-control">
-            <span className="field__label">Analyst</span>
-            <input
-              type="text"
-              className="input input--compact"
-              value={actor}
-              onChange={(e) => setActor(e.target.value)}
-              placeholder="soc_analyst"
-            />
-          </label>
+          <span className="code-pill" title="Audit trail actions are bound to your authenticated account">
+            Acting as: {effectiveActor}
+          </span>
           {!isClosed ? (
             <>
               <button

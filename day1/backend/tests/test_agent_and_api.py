@@ -27,6 +27,7 @@ from app.models.alert import Alert  # noqa: E402
 from app.models.audit_log import AuditLog  # noqa: E402
 from app.models.case import Case  # noqa: E402
 from app.models.event import Event  # noqa: E402
+from tests._auth_helpers import login_test_analyst  # noqa: E402
 
 
 @pytest.fixture()
@@ -48,6 +49,7 @@ def api_and_db(tmp_path: Path):
     try:
         with TestSessionLocal() as db:
             with TestClient(app) as client:
+                login_test_analyst(client, db)
                 yield client, db, test_engine
     finally:
         app.dependency_overrides.clear()
@@ -1387,6 +1389,7 @@ def test_sequential_investigations_no_http_500_and_auditable_analyst_override(
     assert body2["case_status"] == "TRIAGED"
 
     # Analyst override is recorded in AuditLog and preserves original evidence + execution trace.
+    login_test_analyst(client, db, username="analyst.jane")
     override_resp = client.patch(
         f"/api/v1/cases/{body2['case_id']}",
         json={

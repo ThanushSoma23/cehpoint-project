@@ -176,6 +176,8 @@ async def run_alert_investigation(
     request: InvestigateAlertRequest | None = None,
     ollama_client: OllamaClient | None = None,
     run_id: str | None = None,
+    initiated_by: str | None = None,
+    analyst_id: str | None = None,
 ) -> InvestigationOutcome:
     """Execute the LangGraph triage agent for an alert and persist Case + Trace."""
     req = request or InvestigateAlertRequest()
@@ -191,7 +193,25 @@ async def run_alert_investigation(
             max_tool_calls=req.max_tool_calls,
             tool_timeout_seconds=req.tool_timeout_seconds,
         )
-        return await agent.investigate_alert(alert_id, run_id=run_id)
+        outcome = await agent.investigate_alert(alert_id, run_id=run_id)
+        if initiated_by:
+            db.add(
+                AuditLog(
+                    audit_id=str(uuid.uuid4()),
+                    entity_type="agent_run",
+                    entity_id=outcome.run_id,
+                    action="investigation_requested",
+                    actor=initiated_by,
+                    details={
+                        "alert_id": alert_id,
+                        "case_id": outcome.case_id,
+                        "authenticated_analyst_id": analyst_id,
+                    },
+                    created_at=datetime.now(timezone.utc),
+                )
+            )
+            db.commit()
+        return outcome
 
 
 def create_pending_agent_run(
@@ -199,6 +219,8 @@ def create_pending_agent_run(
     alert_id: str,
     *,
     request: InvestigateAlertRequest | None = None,
+    initiated_by: str | None = None,
+    analyst_id: str | None = None,
 ) -> str:
     """Validate alert existence and create an initial 'running' AgentRun row for async polling."""
     alert = db.scalar(select(Alert).where(Alert.alert_id == alert_id))
@@ -207,13 +229,14 @@ def create_pending_agent_run(
 
     req = request or InvestigateAlertRequest()
     run_id = str(uuid.uuid4())
+    now = datetime.now(timezone.utc)
     run_row = AgentRun(
         run_id=run_id,
         alert_id=alert.alert_id,
         case_id=None,
         status="running",
         model_name=req.model or settings.ollama_model,
-        started_at=datetime.now(timezone.utc),
+        started_at=now,
         completed_at=None,
         duration_ms=None,
         max_tool_calls=req.max_tool_calls or settings.agent_max_tool_calls,
@@ -226,6 +249,22 @@ def create_pending_agent_run(
         error_message=None,
     )
     db.add(run_row)
+    if initiated_by:
+        db.add(
+            AuditLog(
+                audit_id=str(uuid.uuid4()),
+                entity_type="agent_run",
+                entity_id=run_id,
+                action="investigation_requested",
+                actor=initiated_by,
+                details={
+                    "alert_id": alert.alert_id,
+                    "background": True,
+                    "authenticated_analyst_id": analyst_id,
+                },
+                created_at=now,
+            )
+        )
     db.commit()
     return run_id
 
@@ -326,8 +365,15 @@ async def execute_background_investigation(
             db.commit()
 
 
-def create_case_for_alert(db: Session, payload: CreateCaseRequest) -> CaseDetailResponse:
+def create_case_for_alert(
+    db: Session,
+    payload: CreateCaseRequest,
+    *,
+    actor_username: str | None = None,
+    analyst_id: str | None = None,
+) -> CaseDetailResponse:
     """Create a manual SOC case linked to an alert, preventing duplicate cases per alert."""
+    effective_actor = actor_username or payload.actor
     alert = db.scalar(select(Alert).where(Alert.alert_id == payload.alert_id))
     if alert is None:
         raise AlertNotFoundError(f"Alert '{payload.alert_id}' not found")
@@ -375,12 +421,13 @@ def create_case_for_alert(db: Session, payload: CreateCaseRequest) -> CaseDetail
             entity_type="case",
             entity_id=case_id,
             action="case_created",
-            actor=payload.actor,
+            actor=effective_actor,
             details={
                 "alert_id": alert.alert_id,
                 "status": payload.status,
                 "assigned_analyst": payload.assigned_analyst,
                 "evidence_count": len(alert.evidence_event_ids or []),
+                "authenticated_analyst_id": analyst_id,
             },
             created_at=now,
         )
@@ -391,7 +438,7 @@ def create_case_for_alert(db: Session, payload: CreateCaseRequest) -> CaseDetail
             CaseComment(
                 comment_id=comment_id,
                 case_id=case_id,
-                author=payload.actor,
+                author=effective_actor,
                 content=payload.notes,
                 created_at=now,
             )
@@ -402,8 +449,12 @@ def create_case_for_alert(db: Session, payload: CreateCaseRequest) -> CaseDetail
                 entity_type="case",
                 entity_id=case_id,
                 action="comment_added",
-                actor=payload.actor,
-                details={"comment_id": comment_id, "preview": payload.notes[:160]},
+                actor=effective_actor,
+                details={
+                    "comment_id": comment_id,
+                    "preview": payload.notes[:160],
+                    "authenticated_analyst_id": analyst_id,
+                },
                 created_at=now,
             )
         )
@@ -588,8 +639,12 @@ def apply_analyst_case_override(
     db: Session,
     case_id: str,
     override: AnalystCaseOverrideRequest,
+    *,
+    actor_username: str | None = None,
+    analyst_id: str | None = None,
 ) -> CaseDetailResponse:
     """Apply an auditable analyst decision, assignment, or status update while preserving AI findings."""
+    effective_actor = actor_username or override.actor
     case_row = db.scalar(select(Case).where(Case.case_id == case_id))
     if case_row is None:
         raise CaseNotFoundError(f"Case '{case_id}' not found")
@@ -628,7 +683,7 @@ def apply_analyst_case_override(
         case_row.analyst_verdict = case_row.ai_verdict
         case_row.verdict = case_row.ai_verdict or case_row.verdict
         case_row.decision_status = "accepted"
-        case_row.decision_actor = override.actor
+        case_row.decision_actor = effective_actor
         case_row.decision_reason = reason_text
         case_row.decided_at = now
     elif override.verdict is not None:
@@ -644,7 +699,7 @@ def apply_analyst_case_override(
         case_row.analyst_verdict = override.verdict
         case_row.verdict = override.verdict
         case_row.decision_status = "overridden"
-        case_row.decision_actor = override.actor
+        case_row.decision_actor = effective_actor
         case_row.decision_reason = reason_text
         case_row.decided_at = now
 
@@ -660,7 +715,7 @@ def apply_analyst_case_override(
         if override.status == "CLOSED":
             closure_note = (override.reason or "Closed by analyst").strip()
             case_row.closed_at = now
-            case_row.closed_by = override.actor
+            case_row.closed_by = effective_actor
             case_row.closure_reason = closure_note[:128]
             case_row.closing_notes = closure_note
             if case_row.analyst_verdict is None:
@@ -670,7 +725,7 @@ def apply_analyst_case_override(
                     if case_row.ai_verdict and case_row.ai_verdict == case_row.verdict
                     else "overridden"
                 )
-                case_row.decision_actor = override.actor
+                case_row.decision_actor = effective_actor
                 case_row.decision_reason = closure_note
                 case_row.decided_at = now
 
@@ -708,10 +763,11 @@ def apply_analyst_case_override(
             entity_type="case",
             entity_id=case_row.case_id,
             action=audit_action,
-            actor=override.actor,
+            actor=effective_actor,
             details={
                 "alert_id": case_row.alert_id,
                 "reason": override.reason or case_row.decision_reason,
+                "authenticated_analyst_id": analyst_id,
                 "previous": previous,
                 "updated": {
                     "status": case_row.status,
@@ -730,8 +786,16 @@ def apply_analyst_case_override(
     return get_case_detail(db, case_row.case_id)
 
 
-def close_case(db: Session, case_id: str, payload: CloseCaseRequest) -> CaseDetailResponse:
+def close_case(
+    db: Session,
+    case_id: str,
+    payload: CloseCaseRequest,
+    *,
+    actor_username: str | None = None,
+    analyst_id: str | None = None,
+) -> CaseDetailResponse:
     """Close a SOC case with mandatory closure reason, final analyst verdict, and notes."""
+    effective_actor = actor_username or payload.actor
     case_row = db.scalar(select(Case).where(Case.case_id == case_id))
     if case_row is None:
         raise CaseNotFoundError(f"Case '{case_id}' not found")
@@ -753,11 +817,11 @@ def close_case(db: Session, case_id: str, payload: CloseCaseRequest) -> CaseDeta
         if case_row.ai_verdict is not None and case_row.ai_verdict == payload.final_verdict
         else "overridden"
     )
-    case_row.decision_actor = payload.actor
+    case_row.decision_actor = effective_actor
     case_row.decision_reason = f"{payload.closure_reason}: {payload.closing_notes}"
     case_row.decided_at = now
     case_row.closed_at = now
-    case_row.closed_by = payload.actor
+    case_row.closed_by = effective_actor
     case_row.closure_reason = payload.closure_reason
     case_row.closing_notes = payload.closing_notes
     case_row.updated_at = now
@@ -772,7 +836,7 @@ def close_case(db: Session, case_id: str, payload: CloseCaseRequest) -> CaseDeta
             entity_type="case",
             entity_id=case_row.case_id,
             action="case_closed",
-            actor=payload.actor,
+            actor=effective_actor,
             details={
                 "alert_id": case_row.alert_id,
                 "previous": previous,
@@ -780,6 +844,7 @@ def close_case(db: Session, case_id: str, payload: CloseCaseRequest) -> CaseDeta
                 "final_verdict": payload.final_verdict,
                 "closing_notes": payload.closing_notes,
                 "closed_at": now.isoformat(),
+                "authenticated_analyst_id": analyst_id,
             },
             created_at=now,
         )
@@ -788,8 +853,16 @@ def close_case(db: Session, case_id: str, payload: CloseCaseRequest) -> CaseDeta
     return get_case_detail(db, case_row.case_id)
 
 
-def reopen_case(db: Session, case_id: str, payload: ReopenCaseRequest) -> CaseDetailResponse:
+def reopen_case(
+    db: Session,
+    case_id: str,
+    payload: ReopenCaseRequest,
+    *,
+    actor_username: str | None = None,
+    analyst_id: str | None = None,
+) -> CaseDetailResponse:
     """Reopen a closed case while preserving its prior closure details in closure_history."""
+    effective_actor = actor_username or payload.actor
     case_row = db.scalar(select(Case).where(Case.case_id == case_id))
     if case_row is None:
         raise CaseNotFoundError(f"Case '{case_id}' not found")
@@ -804,7 +877,7 @@ def reopen_case(db: Session, case_id: str, payload: ReopenCaseRequest) -> CaseDe
         "final_verdict": case_row.analyst_verdict or case_row.verdict,
         "closing_notes": case_row.closing_notes,
         "reopened_at": now.isoformat(),
-        "reopened_by": payload.actor,
+        "reopened_by": effective_actor,
         "reopen_reason": payload.reason,
     }
     history = list(case_row.closure_history or [])
@@ -828,13 +901,14 @@ def reopen_case(db: Session, case_id: str, payload: ReopenCaseRequest) -> CaseDe
             entity_type="case",
             entity_id=case_row.case_id,
             action="case_reopened",
-            actor=payload.actor,
+            actor=effective_actor,
             details={
                 "alert_id": case_row.alert_id,
                 "previous_status": "CLOSED",
                 "new_status": payload.target_status,
                 "reason": payload.reason,
                 "archived_closure": archived_closure,
+                "authenticated_analyst_id": analyst_id,
             },
             created_at=now,
         )
@@ -869,9 +943,15 @@ def list_case_comments(db: Session, case_id: str) -> list[CaseCommentItem]:
 
 
 def add_case_comment(
-    db: Session, case_id: str, payload: CreateCaseCommentRequest
+    db: Session,
+    case_id: str,
+    payload: CreateCaseCommentRequest,
+    *,
+    actor_username: str | None = None,
+    analyst_id: str | None = None,
 ) -> CaseCommentItem:
     """Persist an immutable analyst comment on a case and record an audit entry."""
+    effective_author = actor_username or payload.author
     case_row = db.scalar(select(Case).where(Case.case_id == case_id))
     if case_row is None:
         raise CaseNotFoundError(f"Case '{case_id}' not found")
@@ -881,7 +961,7 @@ def add_case_comment(
     comment = CaseComment(
         comment_id=comment_id,
         case_id=case_row.case_id,
-        author=payload.author,
+        author=effective_author,
         content=payload.content,
         created_at=now,
     )
@@ -895,11 +975,12 @@ def add_case_comment(
             entity_type="case",
             entity_id=case_row.case_id,
             action="comment_added",
-            actor=payload.author,
+            actor=effective_author,
             details={
                 "alert_id": case_row.alert_id,
                 "comment_id": comment_id,
                 "preview": payload.content[:160],
+                "authenticated_analyst_id": analyst_id,
             },
             created_at=now,
         )

@@ -295,15 +295,18 @@ class ToolExecutor:
             return record
 
         bind = self.db.get_bind()
-        is_sqlite = isinstance(bind, Engine) and bind.dialect.name == "sqlite"
-        use_dedicated_session = (
+        dialect_name = bind.dialect.name if isinstance(bind, Engine) else ""
+        is_sqlite = dialect_name == "sqlite"
+        is_postgres = dialect_name == "postgresql"
+        use_dedicated_sqlite = (
             tool.requires_db
             and is_sqlite
             and not is_in_memory_sqlite_url(str(bind.url))
         )
+        use_dedicated_postgres = tool.requires_db and is_postgres
 
         def _invoke_read_only() -> dict[str, Any]:
-            if use_dedicated_session:
+            if use_dedicated_sqlite:
                 assert isinstance(bind, Engine)
                 # Use an isolated NullPool engine so PRAGMA query_only=ON can NEVER
                 # leak back into the application's QueuePool connections.
@@ -324,6 +327,23 @@ class ToolExecutor:
                             return result_model.model_dump(mode="json")
                         finally:
                             ro_db.execute(text("PRAGMA query_only = OFF"))
+                            ro_db.rollback()
+                finally:
+                    ro_engine.dispose()
+
+            if use_dedicated_postgres:
+                assert isinstance(bind, Engine)
+                ro_engine = create_engine(bind.url, poolclass=NullPool)
+                try:
+                    ROSessionFactory = sessionmaker(
+                        autocommit=False, autoflush=False, bind=ro_engine
+                    )
+                    with ROSessionFactory() as ro_db:
+                        ro_db.execute(text("SET TRANSACTION READ ONLY"))
+                        try:
+                            result_model = tool.handler(ro_db, validated_input)
+                            return result_model.model_dump(mode="json")
+                        finally:
                             ro_db.rollback()
                 finally:
                     ro_engine.dispose()
@@ -359,7 +379,7 @@ class ToolExecutor:
                 discovered_event_ids=_extract_event_ids_from_output(tool_name, output_dict),
             )
         except FuturesTimeoutError:
-            if tool.requires_db and is_sqlite and not use_dedicated_session:
+            if tool.requires_db and is_sqlite and not use_dedicated_sqlite:
                 try:
                     self.db.execute(text("PRAGMA query_only = OFF"))
                 except Exception:

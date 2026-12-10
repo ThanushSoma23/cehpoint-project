@@ -1,0 +1,84 @@
+# SentinelDesk — Day 4 Test & Verification Report
+
+**Report Date (UTC):** `2026-12-10`  
+**Verified Environment:** Windows 11 (`win32`), Python `3.11.9`, Node.js / Vite `v8.4.1`, Docker Desktop (`Compose v2`), native Windows Ollama (`qwen2.5:1.5b`)
+
+---
+
+## 1. Automated Backend Tests (`pytest`)
+
+- **Command:** `.\day1\backend\.venv\Scripts\python.exe -m pytest day1/backend/tests -v`
+- **Result:** **`124 passed`, `0 failed`, `0 skipped` (`1` Starlette `BlockingPortal` deprecation warning) in `67.02s`**
+- **LLM / Network Dependency:** Offline (uses mocked `OllamaClient` / `httpx` transport; zero external calls).
+
+| Test Suite File | Test Cases | Status | Coverage Scope |
+| --- | --- | --- | --- |
+| `test_agent_and_api.py` | `21` | `PASSED` | LangGraph triage runs, tool/execution traces, fallback to `UNTRIAGED`, fabricated/unretrieved `event_id` rejection, unsupported `false_positive` rejection, targeted section correction |
+| `test_agent_tools.py` | `7` | `PASSED` | `search_logs`, `check_ip_reputation`, `get_process_tree`, `search_past_cases`, strict input validation, SQLite/PostgreSQL read-only isolation, 5s timeout & 6-call limit |
+| `test_api.py` | `5` | `PASSED` | Alert queue pagination/filtering/search/sorting, detail & evidence integrity, dashboard counts, `/api/v1/health` |
+| `test_day3_cases.py` | `5` | `PASSED` | Case creation/alert linking/duplicate prevention, status transitions, accept/override, comments, closure/reopen history, SQLite Day 2 -> Day 3 migration |
+| `test_day3_reports.py` | `2` | `PASSED` | Daily JSON, HTML, and PDF report generation and date validation |
+| `test_day4_security_and_coverage.py` | `27` | `PASSED` | Linux/Windows parser edge cases & raw line preservation, rule boundary/idempotent ID/false-positive regressions, unknown IP & empty case tools, agent fallbacks, Argon2id login/logout/revocation/lockout, actor spoofing prevention, fail-closed `AUTH_SECRET_KEY`, idempotent `load_sample`, and `reset-password` CLI (`3` tests for reset, missing user, mismatch, lockout reset & audit log) |
+| `test_detection_rule_001.py` | `14` | `PASSED` | `SD-RULE-001` SSH brute-force + success correlation, rolling window, entity isolation, idempotency |
+| `test_detection_rules_002_003.py` | `16` | `PASSED` | `SD-RULE-002` (4720 -> 4732 Administrators) and `SD-RULE-003` (4688 ancestry chains) positive/negative/boundary tests |
+| `test_event_schema_and_generator.py` | `8` | `PASSED` | Canonical `Event` schema, `20,000`-event generator determinism, zero ground-truth leakage |
+| `test_foundation.py` | `7` | `PASSED` | Health check, settings validation, SQLite/Postgres URL resolution, DB session lifecycle |
+| `test_ingestion.py` | `12` | `PASSED` | Linux auth & Windows Security parsing (4624/4625/4688/4720/4732), malformed input isolation, idempotency, raw evidence & line references |
+
+---
+
+## 2. Frontend Lint, Unit Tests & Production Build
+
+Executed inside `day1/frontend/`:
+
+| Check | Command | Observed Result |
+| --- | --- | --- |
+| **Lint** | `npm run lint` (`oxlint`) | **`0` warnings, `0` errors** (`29` files, `116` rules in `206ms`) |
+| **Unit Tests** | `npm test` (`node --test tests/day3_frontend.test.ts`) | **`3` passed, `0` failed** (`buildUrl`, `getDailyReportDownloadUrl`, `format` helpers) |
+| **Production Build** | `npm run build` (`tsc -b && vite build`) | **Passed** in `480ms` (`41` modules -> `dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`) |
+
+---
+
+## 3. Infrastructure, Configuration & Script Syntax Checks
+
+| Check | Command | Observed Result |
+| --- | --- | --- |
+| **Docker Compose Validation** | `docker compose config --quiet` | **Passed** (exit `0`) |
+| **Windows Setup Script AST** | `[System.Management.Automation.Language.Parser]::ParseFile("setup.ps1", ...)` | **Passed** (`0` parse errors) |
+| **Linux/macOS Setup Script Syntax** | `bash -n setup.sh` (Git Bash) | **Passed** (exit `0`) |
+| **Release ZIP Audit** | Python `zipfile` verification of `day4/release/sentineldesk-v1.0.0-day4.zip` | **Passed** (`0` `.env`, secret, `.venv`, `node_modules`, `__pycache__`, `.db`, or `.git` files inside archive) |
+
+---
+
+## 4. Measured Accuracy & Live Ollama Evaluation
+
+- **Command:** `.\day1\backend\.venv\Scripts\python.exe day1/scripts/evaluate_accuracy.py --ollama-url http://127.0.0.1:11434`
+- **Result:** **Completed in `3m20s` against live native Windows Ollama (`qwen2.5:1.5b`)**
+  - Detection Rules (Incident-Level, `N=3` + `3` benign controls): `TP=3, FP=0, FN=0` (`Precision=1.0000, Recall=1.0000, F1=1.0000`)
+  - Detection Rules (`20,000`-Event Level): `TP=14, FP=0, FN=0, TN=19986`
+  - Live LLM Triage Agent (`qwen2.5:1.5b`): `TP=3, FP=0, FN=0` (`Precision=1.0000, Recall=1.0000, F1=1.0000`, all `suspicious`, `high`, `0.85`)
+  - Evidence Citation Correctness: `3 / 3` (`1.0000`, all `confirmed_evidence` UUIDs verified against DB & ground truth)
+- Full breakdown: [ACCURACY_REPORT.md](ACCURACY_REPORT.md) and [`evidence/accuracy_evaluation.json`](evidence/accuracy_evaluation.json).
+
+---
+
+## 5. Isolated Clean-Installation Validation (`sentineldesk_eval_clean`)
+
+Tested on the Windows host by extracting `day4/release/sentineldesk-v1.0.0-day4.zip` to an isolated temp directory and running `.\setup.ps1 -NonInteractive` under isolated Compose project `sentineldesk_eval_clean` (preserving existing development volumes):
+
+| Step | Observed Status | Details |
+| --- | --- | --- |
+| **Archive extraction & audit** | `Verified` | Cleanly extracted without `.env` or dev caches |
+| **Step 1–3 (`setup.ps1`)** | `Verified` | Checked disk space (`20.87 GB`), created `.env` from `.env.example`, generated CSPRNG `POSTGRES_PASSWORD` & `AUTH_SECRET_KEY`, detected native Ollama (`http://host.docker.internal:11434`), auto-selected free `APP_PORT=8002` (avoiding busy `8000`) |
+| **Step 4–6 (`db` + `app` + model)** | `Verified` | Built non-root `app` image, started PostgreSQL 16 (`sentineldesk_eval_clean-db` healthy) & `sentineldesk_eval_clean-app` (healthy), confirmed `qwen2.5:1.5b` available |
+| **Step 7–10 (post-load HTTP E2E)** | `Interrupted by host/Docker restart` | Sample loading (`load_sample`) started cleanly, then a host/Docker Desktop restart interrupted the background task before automated HTTP login/triage assertions completed on `sentineldesk_eval_clean`. Core `app`/auth/triage/trace/audit behavior was already verified via the `124` pytest suite and live `evaluate_accuracy.py` run, plus the prior Day 4 development container startup. |
+
+---
+
+## 6. Cross-Platform Coverage Matrix
+
+| Platform | Verification Status | Notes |
+| --- | --- | --- |
+| **Windows 11 + Docker Desktop + Native Windows Ollama** | **Tested & Verified** | Backend `pytest` (`124`), frontend lint/test/build, live `qwen2.5:1.5b` `evaluate_accuracy.py`, Compose startup & healthchecks |
+| **Linux (Ubuntu/Debian/Fedora + `setup.sh`)** | **Not executed on physical Linux host** | `setup.sh` syntax (`bash -n`), `docker-compose.yml` (`host-gateway`), and `.env.example` portable `http://ollama:11434` defaults verified on Windows |
+| **macOS (Docker Desktop + `setup.sh`)** | **Not executed on physical macOS host** | `setup.sh` `Darwin` Metal Ollama detection implemented by design; untested on macOS hardware |
