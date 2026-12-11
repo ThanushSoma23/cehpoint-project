@@ -236,7 +236,7 @@ export function AlertDetailPage({
                       Evidence Timeline ({data.evidence.total_evidence})
                     </h2>
                     <p className="muted-text">
-                      Chronological persisted events and raw evidence retrieved from SQLite.
+                      Chronological persisted events and raw evidence retrieved from the database.
                     </p>
                   </div>
                   {data.evidence.events.length > 0 && (

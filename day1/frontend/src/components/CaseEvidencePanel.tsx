@@ -27,10 +27,10 @@ export function CaseEvidencePanel({
       <div className="panel__header">
         <div>
           <h2 className="panel__title">
-            Verified SQLite Evidence ({events.length})
+            Verified Case Evidence ({events.length})
           </h2>
           <p className="muted-text">
-            Confirmed raw telemetry linked to this case. Click any Event ID to inspect the original SQLite record.
+            Confirmed raw telemetry linked to this case. Click any Event ID to inspect the original database record.
           </p>
         </div>
         {events.length > 0 && (
@@ -63,7 +63,7 @@ export function CaseEvidencePanel({
         <StateBanner
           kind="empty"
           title="No persisted evidence linked"
-          message="This case does not reference any SQLite evidence events."
+          message="This case does not reference any persisted evidence events."
         />
       ) : (
         <ol className="timeline">

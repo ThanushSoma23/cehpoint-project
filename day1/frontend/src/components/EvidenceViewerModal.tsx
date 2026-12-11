@@ -51,7 +51,7 @@ function EvidenceViewerModalContent({
         <div className="modal-header">
           <div>
             <h2 id="evidence-modal-title" className="panel__title">
-              SQLite Event Evidence Record
+              Persisted Event Evidence Record
             </h2>
             <p className="mono muted-text">{eventId}</p>
           </div>
@@ -65,7 +65,7 @@ function EvidenceViewerModalContent({
             <StateBanner
               kind="loading"
               title="Loading persisted event..."
-              message={`Querying SQLite events table for ${eventId}.`}
+              message={`Querying persisted events table for ${eventId}.`}
             />
           )}
 

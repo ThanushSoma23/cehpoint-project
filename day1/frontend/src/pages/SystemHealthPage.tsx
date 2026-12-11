@@ -37,7 +37,7 @@ export function SystemHealthPage({
         <div>
           <h1 className="page-title">System Health</h1>
           <p className="page-subtitle">
-            Live backend API connectivity, SQLite status, and platform module readiness.
+            Live backend API connectivity, database status, and platform module readiness.
           </p>
         </div>
         <button type="button" className="btn" onClick={handleRecheck}>
@@ -50,7 +50,7 @@ export function SystemHealthPage({
           <StateBanner
             kind="loading"
             title="Checking backend health..."
-            message="Probing /api/v1/health for API and SQLite status."
+            message="Probing /api/v1/health for API and database status."
           />
           <div className="skeleton-box" />
         </div>
@@ -129,7 +129,7 @@ export function SystemHealthPage({
       <section className="panel">
         <div className="panel__header">
           <h2 className="panel__title">Module Readiness</h2>
-          <span className="badge badge--sev-medium">Upcoming Modules Tracked</span>
+          <span className="badge badge--status-open">All Core Modules Active</span>
         </div>
         <div className="table-wrap">
           <table className="data-table">
@@ -146,7 +146,7 @@ export function SystemHealthPage({
                 <td>
                   <span className="badge badge--status-open">Implemented</span>
                 </td>
-                <td>Canonical normalization and idempotent SQLite persistence</td>
+                <td>Canonical normalization and idempotent database persistence</td>
               </tr>
               <tr>
                 <td className="cell-strong">Deterministic Detection Rules (001–003)</td>

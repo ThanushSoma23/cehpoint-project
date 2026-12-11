@@ -101,7 +101,7 @@ export function DashboardPage({ onSelectAlert, onNavigateAlerts }: DashboardPage
         <div>
           <h1 className="page-title">SOC Operations Overview</h1>
           <p className="page-subtitle">
-            Real-time telemetry summary and deterministic rule detections from SQLite.
+            Real-time telemetry summary and deterministic rule detections from the database.
           </p>
         </div>
         <button type="button" className="btn" onClick={reload}>

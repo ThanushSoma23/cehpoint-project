@@ -38,7 +38,7 @@ export function ReportsPage({ onSelectCase, onSelectAlert }: ReportsPageProps) {
         <div>
           <h1 className="page-title">Daily Security Incident Report</h1>
           <p className="page-subtitle">
-            Client-facing daily summary built strictly from persisted SQLite alerts and cases, separating AI assessments from analyst-confirmed findings.
+            Client-facing daily summary built strictly from persisted alerts and cases, separating AI assessments from analyst-confirmed findings.
           </p>
         </div>
 
@@ -99,7 +99,7 @@ export function ReportsPage({ onSelectCase, onSelectAlert }: ReportsPageProps) {
           <StateBanner
             kind="loading"
             title="Generating daily report..."
-            message={`Querying SQLite telemetry and case dispositions for ${selectedDate}.`}
+            message={`Querying persisted telemetry and case dispositions for ${selectedDate}.`}
           />
           <div className="skeleton-box skeleton-box--tall" />
         </div>

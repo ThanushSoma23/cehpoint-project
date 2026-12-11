@@ -84,3 +84,15 @@ Tested on the Windows host by extracting `day4/release/sentineldesk-v1.0.0-day4.
 | **Windows 11 + Docker Desktop + Native Windows Ollama** | **Tested & Verified** | Backend `pytest` (`124`), frontend lint/test/build, live `qwen2.5:1.5b` `evaluate_accuracy.py`, Compose startup & healthchecks |
 | **Linux (Ubuntu/Debian/Fedora + `setup.sh`)** | **Not executed on physical Linux host** | `setup.sh` syntax (`bash -n`), `docker-compose.yml` (`host-gateway`), and `.env.example` portable `http://ollama:11434` defaults verified on Windows |
 | **macOS (Docker Desktop + `setup.sh`)** | **Not executed on physical macOS host** | `setup.sh` `Darwin` Metal Ollama detection implemented by design; untested on macOS hardware |
+
+---
+
+## 7. Day 5 Post-Release Quality Audit Addendum (`2026-12-11`)
+
+The sections above preserve the verified Day 4 release (`v1.0.0-day4`) test baseline (`124` backend tests, `day4/release/sentineldesk-v1.0.0-day4.zip`). Subsequent Day 5 quality assurance (`v1.1.0-day5`, see [`../day5/README.md`](../day5/README.md)) verified:
+
+- **Backend `pytest` (Post-Day-5 Fixes):** **`125 passed`**, `0 failed`, `0 skipped` (added `test_failed_triage_on_open_case_transitions_to_untriaged` in `test_day4_security_and_coverage.py`).
+- **Frontend (Post-Day-5 UI Polish):** `oxlint` (`0` warnings/errors), `node --test` (`3` passed), and `vite build` (`41` modules) all passed.
+- **Live 3-Incident Native Ollama Triage (`qwen2.5:1.5b`):** All three sample alerts (`SD-RULE-001` in `62.90s`, `SD-RULE-002` in `43.91s`, `SD-RULE-003` in `44.80s`) completed with `suspicious` / `high` / `0.85` verdicts, verified DB evidence UUIDs, and persisted execution traces.
+- **`OPEN` -> `UNTRIAGED` Failure Handling Fix:** Verified live against isolated PostgreSQL + Docker Compose on both `0.2s` timeout and nonexistent-model `404`, followed by clean recovery to `TRIAGED`.
+- **New Event Ingestion E2E:** Verified CLI ingestion of 7 new ISO8601-UTC Linux SSH events (`app-gw-09`), detection (`4` alerts total), live `qwen2.5:1.5b` triage, and actor-bound analyst override/audit timeline.

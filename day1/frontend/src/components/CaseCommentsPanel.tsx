@@ -51,7 +51,7 @@ export function CaseCommentsPanel({
         <div>
           <h2 className="panel__title">Analyst Notes &amp; Comments ({comments.length})</h2>
           <p className="muted-text">
-            Permanent chronological investigation notes recorded in SQLite and case audit history.
+            Permanent chronological investigation notes recorded in the database and case audit history.
           </p>
         </div>
       </div>

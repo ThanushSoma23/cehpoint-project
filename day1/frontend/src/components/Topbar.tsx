@@ -136,7 +136,7 @@ export function Topbar({
             API: {healthChecking && !health ? 'Checking' : apiConnected ? 'Connected' : 'Offline'}
           </span>
 
-          <span className={`sys-pill ${dbPillClass}`} title="SQLite database status">
+          <span className={`sys-pill ${dbPillClass}`} title="Database connectivity status">
             DB: {healthChecking && !health ? 'Checking' : dbConnected ? 'Connected' : 'Unavailable'}
           </span>
 

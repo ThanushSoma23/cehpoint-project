@@ -343,8 +343,17 @@ async def execute_background_investigation(
                     existing_case.latest_run_id = run_id
                     existing_case.updated_at = now
                     existing_case.latest_activity_at = now
-                    if existing_case.status == "UNTRIAGED":
+                    if (
+                        existing_case.status in ("UNTRIAGED", "OPEN", "INVESTIGATING")
+                        and existing_case.ai_verdict is None
+                        and existing_case.analyst_verdict is None
+                    ):
+                        existing_case.status = "UNTRIAGED"
                         existing_case.failure_reason = failure_reason
+                        existing_case.unknowns = [failure_reason]
+                        existing_case.recommendations = [
+                            "Perform manual analyst review of the preserved alert evidence events."
+                        ]
 
             if run_row is not None:
                 run_row.case_id = case_id

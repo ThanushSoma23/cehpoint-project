@@ -24,7 +24,7 @@ export function CaseTimelinePanel({ entries }: CaseTimelinePanelProps) {
         <div>
           <h2 className="panel__title">Case Timeline &amp; Audit History ({entries.length})</h2>
           <p className="muted-text">
-            Chronological audit trail reconstructed from persisted SQLite agent runs, audit logs, and comments.
+            Chronological audit trail reconstructed from persisted agent runs, audit logs, and comments.
           </p>
         </div>
         <div className="inline-actions">

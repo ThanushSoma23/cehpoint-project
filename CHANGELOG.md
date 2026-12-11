@@ -5,6 +5,19 @@ All notable changes to **SentinelDesk** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-11 (Day 5: Quality Audit, Reliability & Final Submission)
+
+### Fixed
+
+- **Failure Handling on Pre-Created `OPEN` / `INVESTIGATING` Cases:** Updated `day1/backend/app/agent/graph.py` (`_persist_case_and_trace`) and `day1/backend/app/services/investigation_service.py` (`execute_background_investigation`) so cases without a prior `ai_verdict` or `analyst_verdict` transition cleanly to `UNTRIAGED` with `failure_reason`, `unknowns`, and manual-review `recommendations` when local Ollama is unavailable or times out (instead of remaining `OPEN`).
+- **UI Label Consistency:** Replaced stale hardcoded `"SQLite"` labels across 10 frontend components/pages (`DashboardPage`, `AlertDetailPage`, `CaseDetailPage`, `CaseEvidencePanel`, `CaseTimelinePanel`, `CaseCommentsPanel`, `EvidenceViewerModal`, `Topbar`, `ReportsPage`, `SystemHealthPage`, `AnalystDecisionPanel`) with database-agnostic copy, updated `SystemHealthPage` readiness badge (`All Core Modules Active`), and aligned `AgentTriagePanel` button labels (`Investigate with AI` / `Re-run AI Triage`) with `CaseDetailPage`.
+- **Sample Dataset Documentation Accuracy:** Corrected `day4/INSTALLATION.md` and `day4/DEMO_GUIDE.md` planted incident metadata (`ops_admin`, `192.168.100.44`, `9` events; `svc_deploy`; `alice.morgan`, PIDs `2048 -> 4112 -> 7844`, `3` events) and trace button/audit event names to match the verified implementation.
+
+### Added
+
+- Regression test `test_failed_triage_on_open_case_transitions_to_untriaged` in `day1/backend/tests/test_day4_security_and_coverage.py` (`125` total backend tests passing).
+- Day 5 final quality audit & completion report in `day5/README.md` and release archive `day5/release/sentineldesk-v1.1.0-day5.zip` (preserving `day4/release/sentineldesk-v1.0.0-day4.zip`).
+
 ## [1.0.0] - 2026-12-10 (Day 4: Packaging, Security & Testing)
 
 ### Added

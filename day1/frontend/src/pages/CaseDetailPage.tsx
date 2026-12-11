@@ -122,7 +122,7 @@ export function CaseDetailPage({
           <StateBanner
             kind="loading"
             title="Loading SOC Case Workspace..."
-            message={`Loading case ${caseId}, SQLite evidence, comments, and timeline.`}
+            message={`Loading case ${caseId}, persisted evidence, comments, and timeline.`}
           />
           <div className="skeleton-box skeleton-box--tall" />
         </div>
@@ -234,7 +234,7 @@ export function CaseDetailPage({
               <div>
                 <h2 className="panel__title">Structured Analysis &amp; Recommendations</h2>
                 <p className="muted-text">
-                  Confirmed SQLite evidence is separated from analytical inferences and open questions to guide junior analyst review.
+                  Confirmed database evidence is separated from analytical inferences and open questions to guide junior analyst review.
                 </p>
               </div>
             </div>
@@ -261,7 +261,7 @@ export function CaseDetailPage({
                             type="button"
                             className="link-code-btn"
                             onClick={() => setInspectedEventId(ev.event_id)}
-                            title="Open persisted SQLite event record"
+                            title="Open persisted event record"
                           >
                             {ev.event_id} ({ev.relevant_field})
                           </button>
@@ -385,7 +385,7 @@ export function CaseDetailPage({
           {/* 4. Process Ancestry (if Windows 4688 events exist) */}
           <ProcessChain events={data.evidence.events} />
 
-          {/* 5. Detailed SQLite Evidence Viewer */}
+          {/* 5. Detailed Persisted Evidence Viewer */}
           <CaseEvidencePanel
             events={data.evidence.events}
             importanceByEvent={data.evidence.ai_importance_by_event}

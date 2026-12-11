@@ -6,7 +6,7 @@
 
 SentinelDesk ingests Linux authentication logs and Windows Security JSONL events, runs deterministic multi-event correlation rules, executes a bounded local LangGraph + Ollama (`qwen2.5:1.5b`) triage agent with verified evidence citations, and provides an authenticated SOC analyst workbench for case review, overrides, audit timelines, and daily PDF/HTML security reporting.
 
-> **Evaluator Quick Links:** See [day4/README.md](day4/README.md) for the complete Day 4 release folder, [day4/INSTALLATION.md](day4/INSTALLATION.md) for step-by-step Windows/Linux/macOS installation, [day4/DEMO_GUIDE.md](day4/DEMO_GUIDE.md) for the 13-step walkthrough, [day4/TEST_REPORT.md](day4/TEST_REPORT.md), and [day4/ACCURACY_REPORT.md](day4/ACCURACY_REPORT.md).
+> **Evaluator Quick Links:** See [day5/README.md](day5/README.md) for the Day 5 final quality audit & completion report, [day4/README.md](day4/README.md) for the Day 4 release folder, [day4/INSTALLATION.md](day4/INSTALLATION.md) for step-by-step Windows/Linux/macOS installation, [day4/DEMO_GUIDE.md](day4/DEMO_GUIDE.md) for the 13-step walkthrough, [day4/TEST_REPORT.md](day4/TEST_REPORT.md), and [day4/ACCURACY_REPORT.md](day4/ACCURACY_REPORT.md).
 
 ## Architecture & Tech Stack
 
@@ -74,7 +74,7 @@ The installer:
 
 ## Running Tests & Accuracy Evaluation
 
-- **Backend tests (124 tests, offline, mocked Ollama):**
+- **Backend tests (125 tests, offline, mocked Ollama):**
   ```powershell
   .\day1\backend\.venv\Scripts\python.exe -m pytest day1/backend/tests -v
   ```
@@ -107,7 +107,7 @@ The installer:
 ## Documentation Index
 
 - [SECURITY.md](SECURITY.md) — Authentication, session revocation, network isolation, and limitations
-- [CHANGELOG.md](CHANGELOG.md) — Release history across Days 1–4
+- [CHANGELOG.md](CHANGELOG.md) — Release history across Days 1–5
 - [day1/docs/installation.md](day1/docs/installation.md) — Detailed installation & Docker operations guide
 - [day1/docs/testing.md](day1/docs/testing.md) — Test suite & accuracy evaluation instructions
 - [day1/docs/ingestion.md](day1/docs/ingestion.md) — Log ingestion & canonical normalization

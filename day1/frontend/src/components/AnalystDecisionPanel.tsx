@@ -97,7 +97,7 @@ export function AnalystDecisionPanel({
         patchCase(caseData.case_id, {
           decision_action: 'accept_ai',
           actor: effectiveActor,
-          reason: 'Analyst reviewed SQLite evidence and confirmed the AI verdict.',
+          reason: 'Analyst reviewed database evidence and confirmed the AI verdict.',
         }),
       `Confirmed AI verdict '${caseData.ai_verdict}' as analyst decision.`,
     )

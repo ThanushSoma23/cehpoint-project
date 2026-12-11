@@ -175,9 +175,9 @@ A complete narrated walkthrough is also provided in [DEMO_GUIDE.md](DEMO_GUIDE.m
 
 - **Loading mechanism:** `python -m app.ingestion.load_sample` checks if `day1/data/generated` contains `linux_auth.log` + `windows_security.jsonl` (generating them deterministically with `seed=42` if absent), ingests `20,000` events (`10,000` Linux + `10,000` Windows) idempotently without duplicate rows, runs `SD-RULE-001`–`003`, and opens linked `OPEN` cases where missing.
 - **Expected planted incidents (`3` alerts, `14` qualifying events total):**
-  1. **`SD-RULE-001` (`bastion-01`):** 5 failed `sshd` logins followed by 1 `login_success` for `deploy` from `185.220.101.44` (6 events).
-  2. **`SD-RULE-002` (`WIN-DC-01`):** Event `4720` creating `temp_maint01` followed within window by Event `4732` adding `temp_maint01` to local `Administrators` (2 events, `svc_admin`).
-  3. **`SD-RULE-003` (`WS-FIN-014`):** Multi-hop process creation (`4688`) chain `explorer.exe` (PID `3120`) -> `WINWORD.EXE` (PID `5440`) -> `powershell.exe` (PID `6216`) with `-EncodedCommand` / hidden window / bypass flags across `m.patel` telemetry (6 chain/benign context events; 3+ chain nodes).
+  1. **`SD-RULE-001` (`bastion-01`):** 8 failed `sshd` logins followed by 1 `login_success` for `ops_admin` from `192.168.100.44` (`9` events).
+  2. **`SD-RULE-002` (`WIN-DC-01`):** Event `4720` creating `temp_maint01` followed within window by Event `4732` adding `temp_maint01` to local `Administrators` (`2` events, actor `svc_deploy`).
+  3. **`SD-RULE-003` (`WS-FIN-014`):** Multi-hop process creation (`4688`) chain `explorer.exe` (PID `2048`, PPID `1100`) -> `WINWORD.EXE` (PID `4112`, PPID `2048`) -> `powershell.exe` (PID `7844`, PPID `4112`) with `-EncodedCommand` / hidden window / bypass flags for `alice.morgan` (`3` events).
 - **Benign lookalike controls:** The 20,000-event dataset also embeds 3 benign lookalike scenarios (`web-prod-01` failed SSH logins without success, `WIN-DC-01` user added to `Remote Desktop Users`, and `WS-FIN-014` normal PowerShell), which rules exclude (`0` false positives).
 - **Prototype boundary:** This sample telemetry demonstrates bounded detection + local AI triage mechanics. SentinelDesk **does not** claim to detect every real-world attack technique or APT TTP beyond its three deterministic rules.
 

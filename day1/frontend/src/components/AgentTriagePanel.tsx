@@ -125,7 +125,7 @@ export function AgentTriagePanel({
             disabled={investigating}
             onClick={handleInvestigate}
           >
-            {investigating ? 'Investigating...' : latestCase ? 'Re-run Triage' : 'Investigate Alert'}
+            {investigating ? 'Investigating...' : latestCase ? 'Re-run AI Triage' : 'Investigate with AI'}
           </button>
         </div>
       </div>

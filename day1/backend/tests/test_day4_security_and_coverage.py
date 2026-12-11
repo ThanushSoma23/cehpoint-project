@@ -894,3 +894,76 @@ def test_cli_reset_password_missing_user_and_mismatched_passwords(
         select(AuditLog).where(AuditLog.action == "analyst_password_reset")
     ).all()
     assert reset_audits == []
+
+
+@pytest.mark.anyio
+async def test_failed_triage_on_open_case_transitions_to_untriaged(sec_client_and_db) -> None:
+    """Day 5 regression: pre-created OPEN cases transition cleanly to UNTRIAGED on Ollama failure."""
+    from app.models.case import Case as CaseModel
+    from app.models.event import Event as EventModel
+    from app.schemas.investigation import CreateCaseRequest
+    from app.services.investigation_service import create_case_for_alert, run_alert_investigation
+
+    _, db, _ = sec_client_and_db
+    now = datetime(2026, 12, 11, 8, 0, 0, tzinfo=timezone.utc)
+    evt = EventModel(
+        event_id="evt-open-fallback-1",
+        timestamp=now,
+        source_type="linux",
+        source_file="linux_auth.log",
+        source_line_number=1,
+        hostname="bastion-01",
+        event_category="authentication",
+        action="login_failure",
+        username="ops_admin",
+        source_ip="192.168.100.44",
+        process_name="sshd",
+        process_id="1001",
+        event_severity="medium",
+        raw_event="2026-12-11T08:00:00Z bastion-01 sshd[1001]: Failed password for ops_admin from 192.168.100.44 port 50000 ssh2",
+    )
+    alert = Alert(
+        alert_id="alert-open-fallback-1",
+        rule_id="SD-RULE-001",
+        title="SSH Brute Force Followed by Successful Login",
+        description="Test alert with pre-existing OPEN case.",
+        severity="high",
+        status="open",
+        hostname="bastion-01",
+        username="ops_admin",
+        source_ip="192.168.100.44",
+        first_seen=now,
+        last_seen=now,
+        event_count=1,
+        evidence_event_ids=["evt-open-fallback-1"],
+    )
+    db.add_all([evt, alert])
+    db.commit()
+
+    created_case = create_case_for_alert(
+        db,
+        CreateCaseRequest(alert_id=alert.alert_id, status="OPEN"),
+        actor_username="sample_loader",
+    )
+    assert created_case.status == "OPEN"
+
+    def _timeout_handler(_request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("Simulated Ollama timeout")
+
+    failing_client = OllamaClient(
+        base_url="http://127.0.0.1:11434",
+        model="qwen2.5:1.5b",
+        transport=httpx.MockTransport(_timeout_handler),
+    )
+    outcome = await run_alert_investigation(db, alert.alert_id, ollama_client=failing_client)
+    assert outcome.case_id == created_case.case_id
+    assert outcome.run_status == "timeout"
+    assert outcome.case_status == "UNTRIAGED"
+
+    db.expire_all()
+    case_row = db.scalar(select(CaseModel).where(CaseModel.case_id == created_case.case_id))
+    assert case_row is not None
+    assert case_row.status == "UNTRIAGED"
+    assert case_row.ai_verdict is None
+    assert case_row.confirmed_evidence == []
+    assert case_row.failure_reason and "timed out" in case_row.failure_reason.lower()

@@ -29,9 +29,9 @@ Use this 13-step walkthrough after installation to inspect all detection, invest
 
 Click **Alerts** in the left navigation rail (`#/alerts`). Expect these three high-severity alerts:
 
-1. **`SD-RULE-001`** (`bastion-01`): *SSH brute-force activity followed by successful authentication* (`username=deploy`, `source_ip=185.220.101.44`, `6` evidence events).
-2. **`SD-RULE-002`** (`WIN-DC-01`): *New account created and added to local Administrators* (`username=temp_maint01`, actor `svc_admin`, `2` evidence events: Security Event ID `4720` -> `4732`).
-3. **`SD-RULE-003`** (`WS-FIN-014`): *Suspicious PowerShell execution with ancestor process chain* (`username=m.patel`, Windows Security `4688` chain `explorer.exe` -> `WINWORD.EXE` -> `powershell.exe`).
+1. **`SD-RULE-001`** (`bastion-01`): *SSH Brute Force Followed by Successful Login* (`username=ops_admin`, `source_ip=192.168.100.44`, `9` evidence events: 8 failed + 1 accepted).
+2. **`SD-RULE-002`** (`WIN-DC-01`): *New Account Added to Local Administrators* (`username=temp_maint01`, actor `svc_deploy`, `2` evidence events: Security Event ID `4720` -> `4732`).
+3. **`SD-RULE-003`** (`WS-FIN-014`): *Suspicious PowerShell Execution* (`username=alice.morgan`, Windows Security `4688` chain `explorer.exe` PID `2048` -> `WINWORD.EXE` PID `4112` -> `powershell.exe` PID `7844`, `3` evidence events).
 
 ![Alerts Queue](screenshots/alerts-queue.png)
 
@@ -90,7 +90,7 @@ In **AI Assessment -> Confirmed Evidence**, click any cited UUID badge:
 
 ## Step 10 — Open the Execution Trace
 
-Click **Show Execution Trace** in the AI Assessment / Agent Triage panel:
+Click **Inspect Execution Trace** (or **Inspect Investigation Execution Trace** in Case Detail) in the AI Assessment / Agent Triage panel:
 - Inspect the step-by-step trace (`agent_runs` and `agent_tool_calls`), tool names (`search_logs`, `check_ip_reputation`, `get_process_tree`, `search_past_cases`), validated inputs, result counts, execution duration (`ms`), status, and token metadata.
 - Notice `tool_calls_count <= 6` (enforced agent budget).
 
@@ -115,6 +115,6 @@ In **Analyst Review & Decision**:
 
 ## Step 13 — Inspect Audit Records & Daily Reports
 
-1. Scroll to **Case Timeline & Audit Trail** on **Case Detail** to inspect the chronological sequence of `AuditLog` entries (`ai_triage_completed`, `analyst_accepted_ai` / `analyst_override`, `case_comment_added`, `case_closed`, `case_reopened`), each bound to your authenticated session username.
+1. Scroll to **Case Timeline & Audit History** on **Case Detail** to inspect the chronological sequence of `AuditLog` entries (`investigation_completed`, `verdict_accepted` / `analyst_override`, `comment_added`, `case_closed`, `case_reopened`), each bound to your authenticated session username.
 2. Open **Reports** in the sidebar to view or download daily JSON, HTML, or PDF security summaries.
 3. Click **Logout** in the top bar and confirm returning to an authenticated page redirects cleanly back to Sign In (`401`).

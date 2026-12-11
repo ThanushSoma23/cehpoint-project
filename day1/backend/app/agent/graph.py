@@ -808,12 +808,21 @@ class SocTriageAgent:
                     case_row.verdict = case_verdict
                     case_row.summary = case_summary
                 case_action = "case_updated"
-            elif existing_case.status in ("UNTRIAGED", "OPEN", "INVESTIGATING"):
+            elif (
+                existing_case.status in ("UNTRIAGED", "OPEN", "INVESTIGATING")
+                and existing_case.ai_verdict is None
+                and existing_case.analyst_verdict is None
+            ):
                 case_row.latest_run_id = state["run_id"]
                 case_row.title = alert.title
-                if existing_case.status == "UNTRIAGED":
-                    case_row.status = case_status
-                    case_row.summary = case_summary
+                case_row.status = case_status
+                case_row.severity = case_severity
+                case_row.verdict = case_verdict
+                case_row.summary = case_summary
+                case_row.confirmed_evidence = confirmed_evidence
+                case_row.inferences = inferences
+                case_row.unknowns = unknowns
+                case_row.recommendations = recommendations
                 case_row.evidence_event_ids = merged_eids
                 case_row.failure_reason = failure_reason
                 case_row.updated_at = completed_at
