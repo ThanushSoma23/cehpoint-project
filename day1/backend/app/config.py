@@ -107,7 +107,7 @@ class Settings(BaseSettings):
         cleaned = value.strip().rstrip("/")
         if not is_local_ollama_url(cleaned):
             raise ValueError(
-                "OLLAMA_BASE_URL must point to a local host (127.0.0.1, localhost, ::1, or internal 'ollama' service)."
+                "OLLAMA_BASE_URL must point to a local host (127.0.0.1, localhost, ::1, host.docker.internal, or internal 'ollama' service)."
             )
         return cleaned
 

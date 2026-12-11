@@ -69,7 +69,7 @@ docker compose logs --tail=100 ollama
   ```
 
 ## 7. Model Cold-Start Delays & AI Inference Timeout (`timeout`)
-- **Symptom:** First AI triage run on CPU takes longer than `AGENT_MODEL_TIMEOUT_SECONDS` (`60.0` default in `docker-compose.yml`, `120.0` in `.env.example`), causing `UNTRIAGED` timeout fallback.
+- **Symptom:** First AI triage run on CPU takes longer than `AGENT_MODEL_TIMEOUT_SECONDS` (`60.0` in Python `Settings`, `120.0` in `.env.example` and `docker-compose.yml`), causing `UNTRIAGED` timeout fallback.
 - **Fixes:**
   1. Ensure `.env` sets `AGENT_MODEL_TIMEOUT_SECONDS=120.0` (or `180.0` on slower CPUs), then recreate `app`:
      ```bash

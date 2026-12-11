@@ -29,6 +29,16 @@ function Fail-Setup([string]$Message) {
     exit 1
 }
 
+function Invoke-Native([scriptblock]$Command) {
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        & $Command
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+}
+
 function New-RandomHexSecret([int]$ByteCount = 32) {
     $bytes = New-Object byte[] $ByteCount
     $rng = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -258,17 +268,17 @@ $AnalystUser = if ($envMap.ContainsKey("INITIAL_ANALYST_USERNAME") -and -not [st
     "soc_analyst"
 }
 
-docker compose --env-file $EnvFile config --quiet
+Invoke-Native { docker compose --env-file $EnvFile config --quiet }
 if ($LASTEXITCODE -ne 0) {
     Fail-Setup "docker-compose.yml validation failed."
 }
 
 if ($UseHostOllama) {
     Write-Step "4/10 Building and starting SentinelDesk containers (db, app; using native host Ollama)"
-    docker compose --env-file $EnvFile up -d --build db app
+    Invoke-Native { docker compose --env-file $EnvFile up -d --build db app }
 } else {
     Write-Step "4/10 Building and starting SentinelDesk containers (db, ollama, app)"
-    docker compose --env-file $EnvFile up -d --build db ollama app
+    Invoke-Native { docker compose --env-file $EnvFile up -d --build db ollama app }
 }
 if ($LASTEXITCODE -ne 0) {
     Fail-Setup "Container startup failed. Inspect logs with: docker compose logs"
@@ -278,7 +288,7 @@ Write-Step "5/10 Waiting for service health checks"
 $maxAttempts = 75
 $ready = $false
 for ($i = 1; $i -le $maxAttempts; $i++) {
-    $psJson = docker compose --env-file $EnvFile ps --format json 2>$null
+    $psJson = Invoke-Native { docker compose --env-file $EnvFile ps --format json 2>$null }
     $unhealthyOrStarting = $false
     foreach ($line in ($psJson -split "`n")) {
         $trimmed = $line.Trim()
@@ -301,11 +311,11 @@ for ($i = 1; $i -le $maxAttempts; $i++) {
     Start-Sleep -Seconds 2
 }
 if (-not $ready) {
-    docker compose --env-file $EnvFile ps
+    Invoke-Native { docker compose --env-file $EnvFile ps }
     Fail-Setup "One or more containers did not become healthy in time. Inspect logs with: docker compose logs"
 }
 
-docker compose --env-file $EnvFile exec -T app python -c "from app.database import init_db; init_db()"
+Invoke-Native { docker compose --env-file $EnvFile exec -T app python -c "from app.database import init_db; init_db()" }
 if ($LASTEXITCODE -ne 0) {
     Fail-Setup "Database initialization failed."
 }
@@ -331,7 +341,7 @@ if ($UseHostOllama) {
         Write-Host "Model '$OllamaModel' is already installed in native host Ollama; skipping download."
     } elseif (Get-Command ollama -ErrorAction SilentlyContinue) {
         Write-Host "Pulling '$OllamaModel' into native host Ollama..."
-        ollama pull $OllamaModel
+        Invoke-Native { ollama pull $OllamaModel }
         if ($LASTEXITCODE -ne 0) {
             Fail-Setup "Failed to pull '$OllamaModel' via native ollama CLI."
         }
@@ -339,7 +349,7 @@ if ($UseHostOllama) {
         Fail-Setup "Model '$OllamaModel' is not installed in native host Ollama. Run 'ollama pull $OllamaModel' or re-run setup.ps1 -OllamaMode docker."
     }
 } else {
-    $existingModels = docker compose --env-file $EnvFile exec -T ollama ollama list 2>&1
+    $existingModels = Invoke-Native { docker compose --env-file $EnvFile exec -T ollama ollama list 2>&1 }
     if ($LASTEXITCODE -ne 0) {
         Fail-Setup "Failed to query local Ollama container: $existingModels"
     }
@@ -347,7 +357,7 @@ if ($UseHostOllama) {
         Write-Host "Model '$OllamaModel' already exists in persistent volume; skipping download."
     } else {
         Write-Host "Pulling local Ollama model '$OllamaModel' (first-time setup; cached in sentineldesk_ollama volume)..."
-        docker compose --env-file $EnvFile exec -T ollama ollama pull $OllamaModel
+        Invoke-Native { docker compose --env-file $EnvFile exec -T ollama ollama pull $OllamaModel }
         if ($LASTEXITCODE -ne 0) {
             Fail-Setup "Failed to pull Ollama model '$OllamaModel'. Check network connectivity and disk space."
         }
@@ -355,26 +365,26 @@ if ($UseHostOllama) {
 }
 
 Write-Step "7/10 Loading 20,000-event sample dataset, running rules, and linking cases (idempotent)"
-$loaderOut = docker compose --env-file $EnvFile exec -T app python -m app.ingestion.load_sample
+$loaderOut = Invoke-Native { docker compose --env-file $EnvFile exec -T app python -m app.ingestion.load_sample }
 if ($LASTEXITCODE -ne 0) {
     Fail-Setup "Sample dataset loading failed."
 }
 Write-Host $loaderOut
 
 Write-Step "8/10 Initializing first analyst account securely"
-$countJson = docker compose --env-file $EnvFile exec -T app python -m app.auth.cli count | ConvertFrom-Json
+$countJson = (Invoke-Native { docker compose --env-file $EnvFile exec -T app python -m app.auth.cli count }) | ConvertFrom-Json
 if ([int]$countJson.analyst_count -gt 0) {
     Write-Host "Analyst account(s) already initialized ($($countJson.analyst_count) present); skipping."
 } else {
     if (-not [string]::IsNullOrWhiteSpace($env:SENTINELDESK_ADMIN_PASSWORD)) {
-        $createOut = docker compose --env-file $EnvFile exec -T -e "SENTINELDESK_ADMIN_PASSWORD=$($env:SENTINELDESK_ADMIN_PASSWORD)" app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --password-env SENTINELDESK_ADMIN_PASSWORD --if-no-analysts
+        $createOut = Invoke-Native { docker compose --env-file $EnvFile exec -T -e "SENTINELDESK_ADMIN_PASSWORD=$($env:SENTINELDESK_ADMIN_PASSWORD)" app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --password-env SENTINELDESK_ADMIN_PASSWORD --if-no-analysts }
         if ($LASTEXITCODE -ne 0) { Fail-Setup "Failed to create initial analyst account." }
         Write-Host "Created initial analyst '$AnalystUser' from SENTINELDESK_ADMIN_PASSWORD."
     } elseif (-not $NonInteractive -and [Environment]::UserInteractive) {
         Write-Host "No analyst account exists yet. Enter a password (min 12 chars) for '$AnalystUser', or press Enter to generate a secure random one-time password."
         $sec1 = Read-Host "Password for '$AnalystUser'" -AsSecureString
         if ($sec1.Length -eq 0) {
-            $createJson = docker compose --env-file $EnvFile exec -T app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --generate-if-missing --if-no-analysts | ConvertFrom-Json
+            $createJson = (Invoke-Native { docker compose --env-file $EnvFile exec -T app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --generate-if-missing --if-no-analysts }) | ConvertFrom-Json
             if ($LASTEXITCODE -ne 0) { Fail-Setup "Failed to create initial analyst account." }
             Write-Host "`n[IMPORTANT] Initial analyst created. Save these one-time credentials now (they will not be shown again):" -ForegroundColor Yellow
             Write-Host "  Username: $($createJson.username)" -ForegroundColor Yellow
@@ -392,7 +402,7 @@ if ([int]$countJson.analyst_count -gt 0) {
                 if ($p1.Length -lt 12) {
                     Fail-Setup "Password must be at least 12 characters."
                 }
-                $createOut = docker compose --env-file $EnvFile exec -T -e "SENTINELDESK_ADMIN_PASSWORD=$p1" app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --password-env SENTINELDESK_ADMIN_PASSWORD --if-no-analysts
+                $createOut = Invoke-Native { docker compose --env-file $EnvFile exec -T -e "SENTINELDESK_ADMIN_PASSWORD=$p1" app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --password-env SENTINELDESK_ADMIN_PASSWORD --if-no-analysts }
                 if ($LASTEXITCODE -ne 0) { Fail-Setup "Failed to create initial analyst account." }
                 Write-Host "Created initial analyst '$AnalystUser'."
             } finally {
@@ -401,7 +411,7 @@ if ([int]$countJson.analyst_count -gt 0) {
             }
         }
     } else {
-        $createJson = docker compose --env-file $EnvFile exec -T app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --generate-if-missing --if-no-analysts | ConvertFrom-Json
+        $createJson = (Invoke-Native { docker compose --env-file $EnvFile exec -T app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --generate-if-missing --if-no-analysts }) | ConvertFrom-Json
         if ($LASTEXITCODE -ne 0) { Fail-Setup "Failed to create initial analyst account." }
         Write-Host "`n[IMPORTANT] Initial analyst created. Save these one-time credentials now (they will not be shown again):" -ForegroundColor Yellow
         Write-Host "  Username: $($createJson.username)" -ForegroundColor Yellow

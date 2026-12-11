@@ -23,7 +23,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Added restrictive CORS methods/headers, defensive HTTP security headers, `InvestigateAlertRequest` `extra="forbid"` + model format validation, and local-only `OLLAMA_BASE_URL` enforcement.
   - Frontend `LoginPage.tsx`, `Topbar.tsx` analyst identity + Logout control, `credentials: 'include'` cookie transport, and automatic `401` session expiry redirect.
 - **Expanded Tests & Measured Accuracy Evaluation:**
-  - Added `day1/backend/tests/test_day4_security_and_coverage.py` (25 new tests covering parser edge cases, detection boundaries/stability, agent/tool safety, auth/lockout/revocation/spoofing prevention, and idempotent sample loading; 122 total backend tests passing).
+  - Added `day1/backend/tests/test_day4_security_and_coverage.py` (27 new tests covering parser edge cases, detection boundaries/stability, agent/tool safety, auth/lockout/revocation/spoofing prevention, idempotent sample loading, and password reset CLI; 124 total backend tests passing).
   - Added `day1/scripts/evaluate_accuracy.py` generating Markdown and JSON reports separating detection accuracy (incident & 20k-event level), LLM triage accuracy, and evidence citation accuracy against independent `ground_truth.json`.
 - **Documentation:**
   - Added `SECURITY.md`, `.env.example`, `day1/docs/installation.md`, `day1/docs/testing.md`, `day1/docs/security.md`, and updated `README.md`, `.gitignore`, `day1/.env.example`, and `day1/CHANGELOG.md`.

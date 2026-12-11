@@ -1,6 +1,6 @@
 # SentinelDesk — Day 4 Test & Verification Report
 
-**Report Date (UTC):** `2026-12-10`  
+**Report Date (UTC):** `2026-12-11`  
 **Verified Environment:** Windows 11 (`win32`), Python `3.11.9`, Node.js / Vite `v8.4.1`, Docker Desktop (`Compose v2`), native Windows Ollama (`qwen2.5:1.5b`)
 
 ---
@@ -8,7 +8,7 @@
 ## 1. Automated Backend Tests (`pytest`)
 
 - **Command:** `.\day1\backend\.venv\Scripts\python.exe -m pytest day1/backend/tests -v`
-- **Result:** **`124 passed`, `0 failed`, `0 skipped` (`1` Starlette `BlockingPortal` deprecation warning) in `67.02s`**
+- **Result:** **`124 passed`, `0 failed`, `0 skipped` (`1` Starlette `BlockingPortal` deprecation warning) in `61.43s`**
 - **LLM / Network Dependency:** Offline (uses mocked `OllamaClient` / `httpx` transport; zero external calls).
 
 | Test Suite File | Test Cases | Status | Coverage Scope |
@@ -33,9 +33,9 @@ Executed inside `day1/frontend/`:
 
 | Check | Command | Observed Result |
 | --- | --- | --- |
-| **Lint** | `npm run lint` (`oxlint`) | **`0` warnings, `0` errors** (`29` files, `116` rules in `206ms`) |
-| **Unit Tests** | `npm test` (`node --test tests/day3_frontend.test.ts`) | **`3` passed, `0` failed** (`buildUrl`, `getDailyReportDownloadUrl`, `format` helpers) |
-| **Production Build** | `npm run build` (`tsc -b && vite build`) | **Passed** in `480ms` (`41` modules -> `dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`) |
+| **Lint** | `npm run lint` (`oxlint`) | **`0` warnings, `0` errors** (`29` files, `116` rules in `182ms`) |
+| **Unit Tests** | `npm test` (`node --test tests/day3_frontend.test.ts`) | **`3` passed, `0` failed** (`buildUrl`, `getDailyReportDownloadUrl`, `format` helpers; `430ms`) |
+| **Production Build** | `npm run build` (`tsc -b && vite build`) | **Passed** in `432ms` (`41` modules -> `dist/index.html`, `dist/assets/*.css`, `dist/assets/*.js`) |
 
 ---
 
@@ -46,7 +46,7 @@ Executed inside `day1/frontend/`:
 | **Docker Compose Validation** | `docker compose config --quiet` | **Passed** (exit `0`) |
 | **Windows Setup Script AST** | `[System.Management.Automation.Language.Parser]::ParseFile("setup.ps1", ...)` | **Passed** (`0` parse errors) |
 | **Linux/macOS Setup Script Syntax** | `bash -n setup.sh` (Git Bash) | **Passed** (exit `0`) |
-| **Release ZIP Audit** | Python `zipfile` verification of `day4/release/sentineldesk-v1.0.0-day4.zip` | **Passed** (`0` `.env`, secret, `.venv`, `node_modules`, `__pycache__`, `.db`, or `.git` files inside archive) |
+| **Release ZIP Audit** | Python `zipfile` verification of `day4/release/sentineldesk-v1.0.0-day4.zip` | **Passed** (`190` files, `0` `.env`, secret, `.venv`, `node_modules`, `__pycache__`, `.db`, or `.git` files inside archive) |
 
 ---
 
@@ -64,14 +64,16 @@ Executed inside `day1/frontend/`:
 
 ## 5. Isolated Clean-Installation Validation (`sentineldesk_eval_clean`)
 
-Tested on the Windows host by extracting `day4/release/sentineldesk-v1.0.0-day4.zip` to an isolated temp directory and running `.\setup.ps1 -NonInteractive` under isolated Compose project `sentineldesk_eval_clean` (preserving existing development volumes):
+Tested on the Windows host by extracting `day4/release/sentineldesk-v1.0.0-day4.zip` to an isolated temp directory and running `.\setup.ps1 -NonInteractive` under isolated Compose project `sentineldesk_eval_clean` (preserving existing development containers and volumes):
 
 | Step | Observed Status | Details |
 | --- | --- | --- |
-| **Archive extraction & audit** | `Verified` | Cleanly extracted without `.env` or dev caches |
-| **Step 1–3 (`setup.ps1`)** | `Verified` | Checked disk space (`20.87 GB`), created `.env` from `.env.example`, generated CSPRNG `POSTGRES_PASSWORD` & `AUTH_SECRET_KEY`, detected native Ollama (`http://host.docker.internal:11434`), auto-selected free `APP_PORT=8002` (avoiding busy `8000`) |
-| **Step 4–6 (`db` + `app` + model)** | `Verified` | Built non-root `app` image, started PostgreSQL 16 (`sentineldesk_eval_clean-db` healthy) & `sentineldesk_eval_clean-app` (healthy), confirmed `qwen2.5:1.5b` available |
-| **Step 7–10 (post-load HTTP E2E)** | `Interrupted by host/Docker restart` | Sample loading (`load_sample`) started cleanly, then a host/Docker Desktop restart interrupted the background task before automated HTTP login/triage assertions completed on `sentineldesk_eval_clean`. Core `app`/auth/triage/trace/audit behavior was already verified via the `124` pytest suite and live `evaluate_accuracy.py` run, plus the prior Day 4 development container startup. |
+| **Archive extraction & audit** | `PASSED` | Extracted `190` clean release files with zero `.env`, dev caches, or SQLite DBs |
+| **Step 1–3 (`setup.ps1`)** | `PASSED` | Checked disk space (`25.12 GB`), created `.env` from `.env.example`, generated CSPRNG `POSTGRES_PASSWORD` & `AUTH_SECRET_KEY`, detected native Ollama (`http://host.docker.internal:11434`), auto-selected free `APP_PORT=8002` (avoiding busy `8000`/`8001`) |
+| **Step 4–6 (`db` + `app` + model)** | `PASSED` | Built non-root `app` image, started PostgreSQL 16 (`sentineldesk_eval_clean-db` healthy) & `sentineldesk_eval_clean-app` (healthy), confirmed `qwen2.5:1.5b` available |
+| **Step 7–10 (sample load, analyst & health)** | `PASSED` | `load_sample` generated & ingested `20,000` events (`10,000` Linux + `10,000` Windows, `0` errors), detected `3` alerts, linked `3` `OPEN` cases; provisioned `soc_analyst` with one-time password; `/api/v1/health` returned `{"status":"ok","database":"connected"}` |
+| **HTTP Auth & API Protection E2E** | `PASSED` | Unauthenticated `/api/v1/alerts` returned `401`; login set `HttpOnly` cookie session; `/api/v1/auth/me` returned `soc_analyst`; `/api/v1/dashboard/stats` confirmed `20,000` events & `3` alerts; `POST /api/v1/auth/logout` revoked session (`401` afterward) |
+| **Live Triage, Evidence & Trace E2E** | `PASSED` | Executed live `qwen2.5:1.5b` triage on `SD-RULE-003` -> `TRIAGED` (`suspicious`, confidence `0.85`), `3` `confirmed_evidence` UUIDs verified against `/api/v1/cases/{id}/evidence`, execution trace retrieved (`/api/v1/agent-runs/{run_id}/trace`, `tool_calls_used=1`), analyst `accept_ai` bound actor to `soc_analyst` (ignoring spoofed actor), timeline showed `8` entries |
 
 ---
 
