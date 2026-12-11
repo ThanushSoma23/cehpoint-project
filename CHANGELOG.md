@@ -5,6 +5,16 @@ All notable changes to **SentinelDesk** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.2.0] - 2026-12-11 (Self-Service Analyst Registration)
+
+### Added
+
+- **Self-Service Team Registration (`POST /api/v1/auth/register` & `#/register`):**
+  - Added **Create Account** link on `LoginPage.tsx` and dedicated `RegisterPage.tsx` with Full Name, Email, Password, and Confirm Password fields, client/server validation, loading states, and navigation back to Sign In with pre-filled email.
+  - Added nullable unique `email` column to `AnalystUser` (`day1/backend/app/models/analyst.py`) with non-destructive `init_db()` schema migration (`_migrate_analysts_table` in `database.py`) and dual email/username login support.
+  - Added atomic, race-condition-safe initial-admin role assignment (`admin` for first account, `analyst` for all subsequent accounts; rejects client-supplied roles via `extra="forbid"`), Argon2id password hashing, strong password complexity validation, `analyst_registered` audit logging, and trusted deployment origin/domain controls (`ALLOW_SELF_REGISTRATION`, `REGISTRATION_ALLOWED_EMAIL_DOMAINS`).
+  - Added backend registration tests (`day1/backend/tests/test_self_registration.py`) and frontend validation tests (`day1/frontend/tests/day3_frontend.test.ts`), and updated installation/security docs.
+
 ## [1.1.0] - 2026-12-11 (Day 5: Quality Audit, Reliability & Final Submission)
 
 ### Fixed

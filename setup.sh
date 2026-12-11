@@ -278,7 +278,7 @@ else
       --username "$ANALYST_USER" --role admin --password-env SENTINELDESK_ADMIN_PASSWORD --if-no-analysts >/dev/null
     echo "Created initial analyst '${ANALYST_USER}' from SENTINELDESK_ADMIN_PASSWORD."
   elif [ "$NON_INTERACTIVE" -eq 0 ] && [ -t 0 ]; then
-    echo "No analyst account exists yet. Enter a password (min 12 chars) for '${ANALYST_USER}', or press Enter to auto-generate one:"
+    echo "No analyst account exists yet. Enter a strong password (min 12 chars with upper, lower, digit, and symbol) for '${ANALYST_USER}', or press Enter to auto-generate one:"
     read -r -s -p "Password for '${ANALYST_USER}': " P1
     echo ""
     if [ -z "$P1" ]; then

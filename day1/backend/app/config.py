@@ -89,12 +89,34 @@ class Settings(BaseSettings):
     auth_cookie_secure: bool = False
     auth_max_failed_attempts: int = Field(default=5, ge=3, le=20)
     auth_lockout_minutes: int = Field(default=5, ge=1, le=120)
+    allow_self_registration: bool = True
+    registration_allowed_email_domains: list[str] = Field(default_factory=list)
 
     model_config = SettingsConfigDict(
         env_file=(BASE_DIR.parent / ".env", BASE_DIR / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @field_validator("registration_allowed_email_domains", mode="before")
+    @classmethod
+    def _parse_allowed_email_domains(cls, value: object) -> list[str]:
+        if value is None:
+            return []
+        if isinstance(value, str):
+            stripped = value.strip()
+            if not stripped:
+                return []
+            if stripped.startswith("["):
+                import json
+
+                parsed = json.loads(stripped)
+                if isinstance(parsed, list):
+                    return [str(item).strip().lower().lstrip("@") for item in parsed if str(item).strip()]
+            return [part.strip().lower().lstrip("@") for part in stripped.split(",") if part.strip()]
+        if isinstance(value, list):
+            return [str(item).strip().lower().lstrip("@") for item in value if str(item).strip()]
+        raise ValueError("REGISTRATION_ALLOWED_EMAIL_DOMAINS must be a list or comma-separated domains.")
 
     @field_validator("database_url", mode="after")
     @classmethod

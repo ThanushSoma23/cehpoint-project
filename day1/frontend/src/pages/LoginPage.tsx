@@ -4,23 +4,26 @@ import { ApiError, loginAnalyst } from '../api/client'
 import { ShieldIcon } from '../components/Icons'
 import { StateBanner } from '../components/StateBanner'
 import type { AnalystProfile, SystemHealthResponse } from '../types/soc'
+import { validateLoginIdentifier } from '../utils/authValidation'
 
 interface LoginPageProps {
   health: SystemHealthResponse | null
   healthError: boolean
+  initialIdentifier?: string
   sessionNotice?: string | null
   onAuthenticated: (analyst: AnalystProfile) => void
+  onNavigateRegister: () => void
 }
-
-const USERNAME_PATTERN = /^[a-zA-Z0-9._-]{3,64}$/
 
 export function LoginPage({
   health,
   healthError,
+  initialIdentifier = '',
   sessionNotice,
   onAuthenticated,
+  onNavigateRegister,
 }: LoginPageProps) {
-  const [username, setUsername] = useState('')
+  const [username, setUsername] = useState(initialIdentifier)
   const [password, setPassword] = useState('')
   const [submitting, setSubmitting] = useState(false)
   const [errorMsg, setErrorMsg] = useState<string | null>(null)
@@ -28,10 +31,9 @@ export function LoginPage({
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault()
     const trimmedUser = username.trim()
-    if (!USERNAME_PATTERN.test(trimmedUser)) {
-      setErrorMsg(
-        'Enter a valid analyst username (3–64 characters: letters, digits, ".", "_", or "-").',
-      )
+    const identifierError = validateLoginIdentifier(trimmedUser)
+    if (identifierError) {
+      setErrorMsg(identifierError)
       return
     }
     if (!password) {
@@ -78,7 +80,7 @@ export function LoginPage({
             />
             API: {apiConnected ? 'Connected' : 'Unavailable'}
           </span>
-          <span className="sys-pill">Localhost Authenticated Access</span>
+          <span className="sys-pill">Authenticated SOC Access</span>
         </div>
 
         {sessionNotice && <StateBanner kind="empty" title="Session notice" message={sessionNotice} />}
@@ -86,7 +88,7 @@ export function LoginPage({
 
         <form className="stack-md" onSubmit={handleSubmit} noValidate>
           <label className="field">
-            <span className="field__label">Analyst Username</span>
+            <span className="field__label">Email or Username</span>
             <input
               type="text"
               className="input"
@@ -95,8 +97,8 @@ export function LoginPage({
               autoFocus
               required
               minLength={3}
-              maxLength={64}
-              placeholder="e.g. soc_analyst"
+              maxLength={254}
+              placeholder="e.g. analyst@company.com or soc_analyst"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
             />
@@ -122,9 +124,20 @@ export function LoginPage({
           </button>
         </form>
 
-        <p className="login-card__footer">
-          Self-registration is disabled. Provision analyst accounts locally via the setup CLI.
-        </p>
+        <div
+          className="login-card__footer"
+          style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}
+        >
+          <span>New team member?</span>
+          <button
+            type="button"
+            className="link-code-btn"
+            disabled={submitting}
+            onClick={onNavigateRegister}
+          >
+            Create Account
+          </button>
+        </div>
       </div>
     </div>
   )

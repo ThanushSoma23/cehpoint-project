@@ -20,6 +20,8 @@ import type {
   LogoutResponse,
   PaginatedAlertsResponse,
   PaginatedCasesResponse,
+  RegisterPayload,
+  RegisterResponse,
   ReopenCasePayload,
   SystemHealthResponse,
 } from '../types/soc'
@@ -126,6 +128,14 @@ export function fetchAuthMe(signal?: AbortSignal): Promise<AuthStatusResponse> {
 
 export function loginAnalyst(payload: LoginPayload): Promise<AuthStatusResponse> {
   return requestJson<AuthStatusResponse>(buildUrl('/api/v1/auth/login'), {
+    method: 'POST',
+    body: payload,
+    notifyOn401: false,
+  })
+}
+
+export function registerAnalyst(payload: RegisterPayload): Promise<RegisterResponse> {
+  return requestJson<RegisterResponse>(buildUrl('/api/v1/auth/register'), {
     method: 'POST',
     body: payload,
     notifyOn401: false,

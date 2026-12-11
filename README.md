@@ -47,10 +47,15 @@ The installer:
 7. Securely initializes the first analyst account (masked prompt, `SENTINELDESK_ADMIN_PASSWORD`, or one-time generated password — never hardcoded).
 8. Verifies `/api/v1/health` and prints `http://127.0.0.1:8000`.
 
-## Login & Analyst Initialization
+## Login, Self-Service Registration & Initial Admin
 
-- Open `http://127.0.0.1:8000` and sign in with the analyst credentials initialized during setup.
-- Public self-registration is disabled. To add another local analyst:
+- Open `http://127.0.0.1:8000` (or your company deployment URL) to sign in or click **Create Account** (`#/register`).
+- **Role assignment on registration:**
+  - If no accounts exist yet on a fresh installation, the **first registered account atomically becomes `admin`**.
+  - All subsequent self-registered team members receive the **`analyst`** role (client-supplied roles are rejected).
+  - If `setup.ps1` / `setup.sh` initialized `soc_analyst` (`admin`) during setup, all team members who register afterward via **Create Account** automatically receive `analyst`.
+- **Trusted deployment controls:** Registration enforces `ALLOW_SELF_REGISTRATION=true`, same-origin / configured `CORS_ORIGINS` verification, optional `REGISTRATION_ALLOWED_EMAIL_DOMAINS`, unique email addresses, Argon2id hashing, and strong passwords (`12+` chars with upper, lower, digit, symbol).
+- You can also provision or manage accounts via CLI:
   ```bash
   docker compose exec app python -m app.auth.cli create-analyst --username analyst.maya --role analyst
   ```

@@ -351,6 +351,7 @@ export interface DailySecurityReportResponse {
 export interface AnalystProfile {
   analyst_id: string
   username: string
+  email?: string | null
   display_name: string
   role: string
   last_login_at: string | null
@@ -365,6 +366,20 @@ export interface AuthStatusResponse {
 export interface LoginPayload {
   username: string
   password: string
+}
+
+export interface RegisterPayload {
+  full_name: string
+  email: string
+  password: string
+  confirm_password: string
+}
+
+export interface RegisterResponse {
+  registered: boolean
+  authenticated: boolean
+  analyst: AnalystProfile
+  message: string
 }
 
 export interface LogoutResponse {

@@ -38,14 +38,15 @@ What the installer executes automatically:
 ## 3. Manual Operations
 
 ### Access the Console
-Open `http://127.0.0.1:8000` in a local browser and sign in with the analyst username (`INITIAL_ANALYST_USERNAME`, default `soc_analyst`) and password initialized during setup.
+Open `http://127.0.0.1:8000` (or your company deployment URL) in a browser and sign in with your email or username (`soc_analyst` if provisioned via setup), or click **Create Account** to self-register (the first account on an empty DB becomes `admin`; subsequent registrations receive `analyst`).
 
 ### Re-run Sample Data Loader (Idempotent)
 ```bash
 docker compose exec app python -m app.ingestion.load_sample
 ```
 
-### Provision Additional Analysts
+### Provision Additional Analysts (Optional CLI)
+Team members can self-register via **Create Account** on the Sign In screen, or admins can provision accounts via CLI:
 ```bash
 docker compose exec app python -m app.auth.cli create-analyst --username analyst.maya --role analyst
 ```

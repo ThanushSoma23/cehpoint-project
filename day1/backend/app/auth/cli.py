@@ -28,6 +28,24 @@ from app.models.analyst import AnalystUser  # noqa: E402
 from app.models.audit_log import AuditLog  # noqa: E402
 
 
+def _generate_strong_password(length: int = 24) -> str:
+    """Generate a CSPRNG password guaranteed to satisfy strength requirements."""
+    upper = "ABCDEFGHJKLMNPQRSTUVWXYZ"
+    lower = "abcdefghijkmnopqrstuvwxyz"
+    digits = "23456789"
+    symbols = "!@#$%^&*-_=+"
+    all_chars = upper + lower + digits + symbols
+    chars = [
+        secrets.choice(upper),
+        secrets.choice(lower),
+        secrets.choice(digits),
+        secrets.choice(symbols),
+    ]
+    chars.extend(secrets.choice(all_chars) for _ in range(max(12, length) - 4))
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)
+
+
 def _handle_reset_password(username: str) -> int:
     """Interactively reset an existing analyst password using getpass and Argon2id."""
     try:
@@ -106,6 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Create a local analyst account (optionally only when no analyst exists yet).",
     )
     create_cmd.add_argument("--username", required=True, help="Analyst username (3-64 chars).")
+    create_cmd.add_argument("--email", default=None, help="Optional unique email address.")
     create_cmd.add_argument("--display-name", default=None, help="Optional display name.")
     create_cmd.add_argument(
         "--role",
@@ -225,7 +244,7 @@ def main(argv: list[str] | None = None) -> int:
             password = p1
         if password is None and args.generate_if_missing:
             # Generate 24-char high-entropy CSPRNG password; never persisted in plaintext.
-            password = secrets.token_urlsafe(18)
+            password = _generate_strong_password(24)
             generated_password = True
 
         if not password:
@@ -243,6 +262,7 @@ def main(argv: list[str] | None = None) -> int:
                 username=norm_username,
                 password=password,
                 display_name=args.display_name or norm_username,
+                email=args.email,
                 role=args.role,
                 actor="setup_cli",
             )

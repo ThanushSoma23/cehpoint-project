@@ -3,7 +3,7 @@
 from collections.abc import Generator
 from pathlib import Path
 
-from sqlalchemy import Engine, create_engine, event
+from sqlalchemy import Engine, create_engine, event, inspect
 from sqlalchemy.engine import make_url
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -155,9 +155,25 @@ def _migrate_sqlite_cases_table(target_engine: Engine) -> None:
         )
 
 
+def _migrate_analysts_table(target_engine: Engine) -> None:
+    """Safely add the email column and unique index to existing analysts tables."""
+    inspector = inspect(target_engine)
+    if "analysts" not in inspector.get_table_names():
+        return
+
+    existing_cols = {col["name"] for col in inspector.get_columns("analysts")}
+    with target_engine.begin() as conn:
+        if "email" not in existing_cols:
+            conn.exec_driver_sql("ALTER TABLE analysts ADD COLUMN email VARCHAR(254)")
+        conn.exec_driver_sql(
+            "CREATE UNIQUE INDEX IF NOT EXISTS ix_analysts_email ON analysts (email)"
+        )
+
+
 def init_db(target_engine: Engine = engine) -> None:
     """Import ORM models and create any missing database tables/columns."""
     import app.models  # noqa: F401
 
     Base.metadata.create_all(bind=target_engine)
     _migrate_sqlite_cases_table(target_engine)
+    _migrate_analysts_table(target_engine)

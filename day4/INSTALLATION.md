@@ -79,7 +79,7 @@ Both installers execute these 10 steps automatically:
 5. Wait for container healthchecks and run `init_db()`.
 6. Verify or pull `OLLAMA_MODEL` (`qwen2.5:1.5b`) without redundant re-downloads.
 7. Run `python -m app.ingestion.load_sample` to generate (if needed), ingest 20,000 events, run `SD-RULE-001`–`003`, and link initial `OPEN` cases idempotently.
-8. Provision the initial admin analyst account (`soc_analyst` by default) securely via masked password prompt, `SENTINELDESK_ADMIN_PASSWORD`, or one-time generated CSPRNG password.
+8. Optionally provision the initial admin analyst account (`soc_analyst` by default) securely via masked password prompt, `SENTINELDESK_ADMIN_PASSWORD`, or one-time generated CSPRNG password (or skip CLI provisioning and let the first user registering via **Create Account** become `admin`).
 9. Verify `GET http://127.0.0.1:<APP_PORT>/api/v1/health` returns `{"status":"ok","database":"connected"}`.
 10. Print the local console URL (`http://127.0.0.1:8000` or selected free port).
 
@@ -109,11 +109,17 @@ docker compose exec ollama ollama pull qwen2.5:1.5b
 # 7. Load the 20,000-event sample dataset, detections, and initial cases (idempotent)
 docker compose exec app python -m app.ingestion.load_sample
 
-# 8. Create the initial analyst account securely (interactive masked prompt)
+# 8. Optional: create the initial admin account via CLI (or skip and let the first UI Create Account registrant become admin)
 docker compose exec app python -m app.auth.cli create-analyst --username soc_analyst --role admin
 ```
 
-Then open `http://127.0.0.1:8000` (or your configured `APP_PORT`) in your browser and sign in.
+### Initial Account Creation & Administrator Role Assignment
+
+- **Fresh installation with zero accounts (manual Docker Compose without Step 8 CLI):** Open the console and click **Create Account** (`#/register`) with Full Name, Email, Password, and Confirm Password. The **very first account created** atomically becomes `admin`; every subsequent team member who registers via **Create Account** automatically receives the `analyst` role.
+- **Automated `setup.ps1` / `setup.sh` installation:** Step 8 creates the initial `soc_analyst` (`admin`) account automatically if `analyst_count == 0`. Team members can then click **Create Account** on the Sign In page to self-register as `analyst` and sign in using their email and password without manual CLI provisioning.
+- **Security controls:** Registration is restricted to trusted deployment origins (same-origin or `CORS_ORIGINS`, not limited to localhost), enforces unique lowercase emails and strong passwords (`12+` chars with uppercase, lowercase, digit, and symbol), ignores/rejects any client-supplied role, hashes passwords with Argon2id, records `analyst_registered` in `audit_logs`, and can be restricted by `REGISTRATION_ALLOWED_EMAIL_DOMAINS` or disabled via `ALLOW_SELF_REGISTRATION=false` in `.env`.
+
+Then open `http://127.0.0.1:8000` (or your configured `APP_PORT` / deployment URL) in your browser and sign in.
 
 ---
 
@@ -155,7 +161,7 @@ SentinelDesk never sends data to external or cloud LLM providers (`Settings` rej
 
 A complete narrated walkthrough is also provided in [DEMO_GUIDE.md](DEMO_GUIDE.md):
 
-1. **Log In:** Open `http://127.0.0.1:<APP_PORT>`. Verify the green `API: Connected` pill, then enter your provisioned analyst username (`soc_analyst`) and password.
+1. **Log In or Create Account:** Open `http://127.0.0.1:<APP_PORT>` (or your company deployment URL). Verify the green `API: Connected` pill, then sign in with your email/username and password — or click **Create Account** to register a new team member account (first user on a fresh DB becomes `admin`; subsequent users become `analyst`).
 2. **Inspect Dashboard:** Review KPI totals (`20,000` events, `3` open high-severity alerts, `3` open cases, and AI/manual triage counters) and rule breakdown.
 3. **Open Alerts Queue (`Alerts`):** Observe the three deterministic alerts (`SD-RULE-001`, `SD-RULE-002`, `SD-RULE-003`).
 4. **Inspect Alert Details:** Click any alert (e.g., `SD-RULE-003` on `WS-FIN-014`). Review alert metadata (`hostname`, `username`, `source_ip`, `first_seen`–`last_seen`) and click **Open Linked Case** (or inspect directly on the alert page).

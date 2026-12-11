@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import re
+import threading
 import uuid
 
 from argon2 import PasswordHasher
@@ -10,7 +11,8 @@ from argon2.exceptions import InvalidHashError, VerificationError, VerifyMismatc
 from fastapi import Depends, HTTPException, Request, status
 import jwt
 from jwt import InvalidTokenError
-from sqlalchemy import select
+from sqlalchemy import func, or_, select, text
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -21,7 +23,10 @@ from app.models.audit_log import AuditLog
 _PASSWORD_HASHER = PasswordHasher()
 _DUMMY_HASH = _PASSWORD_HASHER.hash("sentineldesk-constant-time-dummy-password")
 _USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{3,64}$")
+_EMAIL_RE = re.compile(r"^[a-zA-Z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+$")
 _VALID_ROLES = frozenset({"analyst", "admin"})
+_REGISTRATION_LOCK = threading.Lock()
+_PG_REGISTRATION_LOCK_ID = 739104215
 
 
 @dataclass(frozen=True)
@@ -42,12 +47,41 @@ def normalize_username(username: str) -> str:
     return cleaned
 
 
+def normalize_email(email: str) -> str:
+    """Validate and normalize an email address to lowercase."""
+    cleaned = email.strip().lower()
+    if len(cleaned) < 5 or len(cleaned) > 254 or not _EMAIL_RE.match(cleaned):
+        raise ValueError("Enter a valid email address.")
+    allowed_domains = settings.registration_allowed_email_domains
+    if allowed_domains:
+        domain = cleaned.rsplit("@", 1)[1]
+        if domain not in allowed_domains:
+            raise ValueError("Email domain is not authorized for this SentinelDesk deployment.")
+    return cleaned
+
+
+def normalize_full_name(full_name: str) -> str:
+    """Validate and normalize an analyst's full display name."""
+    cleaned = re.sub(r"\s+", " ", full_name).strip()
+    if len(cleaned) < 2 or len(cleaned) > 128:
+        raise ValueError("Full name must be between 2 and 128 characters.")
+    return cleaned
+
+
 def validate_password_strength(password: str) -> None:
-    """Enforce minimum password length and non-blank requirements."""
+    """Enforce strong password length and character-class requirements."""
     if not isinstance(password, str) or len(password) < 12 or not password.strip():
         raise ValueError("Password must be at least 12 non-whitespace characters.")
     if len(password) > 128:
         raise ValueError("Password must not exceed 128 characters.")
+    if not any(ch.isupper() for ch in password):
+        raise ValueError("Password must include at least one uppercase letter.")
+    if not any(ch.islower() for ch in password):
+        raise ValueError("Password must include at least one lowercase letter.")
+    if not any(ch.isdigit() for ch in password):
+        raise ValueError("Password must include at least one digit.")
+    if not any(not ch.isalnum() and not ch.isspace() for ch in password):
+        raise ValueError("Password must include at least one special character.")
 
 
 def hash_password(password: str) -> str:
@@ -66,53 +100,158 @@ def verify_password(plain_password: str, password_hash: str) -> bool:
         return False
 
 
+def _acquire_db_registration_lock(db: Session) -> None:
+    """Acquire a transaction-level PostgreSQL advisory lock when running on PostgreSQL."""
+    bind = db.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        db.execute(text("SELECT pg_advisory_xact_lock(:lock_id)"), {"lock_id": _PG_REGISTRATION_LOCK_ID})
+
+
+def _derive_unique_username(db: Session, email: str) -> str:
+    """Derive a clean, unique [a-z0-9._-] username from a normalized email address."""
+    local_part = email.split("@", 1)[0]
+    sanitized = re.sub(r"[^a-z0-9._-]+", ".", local_part).strip("._-")
+    if len(sanitized) < 3:
+        sanitized = f"analyst.{sanitized}" if sanitized else "analyst"
+    base = sanitized[:56].rstrip("._-") or "analyst"
+
+    candidate = base
+    suffix = 2
+    while db.scalar(select(AnalystUser.analyst_id).where(AnalystUser.username == candidate)) is not None:
+        suffix_str = f"-{suffix}"
+        candidate = f"{base[: 64 - len(suffix_str)]}{suffix_str}"
+        suffix += 1
+    return candidate
+
+
 def create_analyst_account(
     db: Session,
     *,
     username: str,
     password: str,
     display_name: str | None = None,
+    email: str | None = None,
     role: str = "analyst",
     actor: str = "system_cli",
 ) -> AnalystUser:
     """Create a new local analyst account with an Argon2id password hash."""
     norm_username = normalize_username(username)
+    norm_email = normalize_email(email) if email is not None else None
     norm_role = role.strip().lower()
     if norm_role not in _VALID_ROLES:
         raise ValueError(f"Unsupported role '{role}'. Must be one of {sorted(_VALID_ROLES)}.")
 
-    existing = db.scalar(select(AnalystUser).where(AnalystUser.username == norm_username))
-    if existing is not None:
-        raise ValueError(f"Analyst account '{norm_username}' already exists.")
+    pw_hash = hash_password(password)
+    with _REGISTRATION_LOCK:
+        _acquire_db_registration_lock(db)
+        existing = db.scalar(select(AnalystUser).where(AnalystUser.username == norm_username))
+        if existing is not None:
+            raise ValueError(f"Analyst account '{norm_username}' already exists.")
+        if norm_email is not None:
+            existing_email = db.scalar(select(AnalystUser).where(AnalystUser.email == norm_email))
+            if existing_email is not None:
+                raise ValueError("An account with this email address already exists.")
 
-    now = datetime.now(timezone.utc)
-    analyst = AnalystUser(
-        analyst_id=str(uuid.uuid4()),
-        username=norm_username,
-        display_name=(display_name or norm_username).strip(),
-        password_hash=hash_password(password),
-        role=norm_role,
-        is_active=True,
-        failed_login_attempts=0,
-        locked_until=None,
-        created_at=now,
-        updated_at=now,
-    )
-    db.add(analyst)
-    db.add(
-        AuditLog(
-            audit_id=str(uuid.uuid4()),
-            entity_type="analyst",
-            entity_id=analyst.analyst_id,
-            action="analyst_created",
-            actor=actor,
-            details={"username": analyst.username, "role": analyst.role},
+        now = datetime.now(timezone.utc)
+        analyst = AnalystUser(
+            analyst_id=str(uuid.uuid4()),
+            username=norm_username,
+            email=norm_email,
+            display_name=(display_name or norm_username).strip(),
+            password_hash=pw_hash,
+            role=norm_role,
+            is_active=True,
+            failed_login_attempts=0,
+            locked_until=None,
             created_at=now,
+            updated_at=now,
         )
-    )
-    db.commit()
-    db.refresh(analyst)
-    return analyst
+        db.add(analyst)
+        db.add(
+            AuditLog(
+                audit_id=str(uuid.uuid4()),
+                entity_type="analyst",
+                entity_id=analyst.analyst_id,
+                action="analyst_created",
+                actor=actor,
+                details={"username": analyst.username, "email": analyst.email, "role": analyst.role},
+                created_at=now,
+            )
+        )
+        db.commit()
+        db.refresh(analyst)
+        return analyst
+
+
+def register_analyst_account(
+    db: Session,
+    *,
+    full_name: str,
+    email: str,
+    password: str,
+    client_ip: str | None = None,
+) -> AnalystUser:
+    """Atomically register a user account, granting admin only to the very first account."""
+    clean_name = normalize_full_name(full_name)
+    norm_email = normalize_email(email)
+    pw_hash = hash_password(password)
+
+    with _REGISTRATION_LOCK:
+        _acquire_db_registration_lock(db)
+        existing_email = db.scalar(select(AnalystUser).where(AnalystUser.email == norm_email))
+        if existing_email is not None:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email address already exists.",
+            )
+
+        existing_count = int(db.scalar(select(func.count()).select_from(AnalystUser)) or 0)
+        assigned_role = "admin" if existing_count == 0 else "analyst"
+        username = _derive_unique_username(db, norm_email)
+
+        now = datetime.now(timezone.utc)
+        analyst = AnalystUser(
+            analyst_id=str(uuid.uuid4()),
+            username=username,
+            email=norm_email,
+            display_name=clean_name,
+            password_hash=pw_hash,
+            role=assigned_role,
+            is_active=True,
+            failed_login_attempts=0,
+            locked_until=None,
+            created_at=now,
+            updated_at=now,
+        )
+        db.add(analyst)
+        db.add(
+            AuditLog(
+                audit_id=str(uuid.uuid4()),
+                entity_type="analyst",
+                entity_id=analyst.analyst_id,
+                action="analyst_registered",
+                actor=analyst.username,
+                details={
+                    "username": analyst.username,
+                    "email": analyst.email,
+                    "role": analyst.role,
+                    "is_initial_admin": assigned_role == "admin",
+                    "client_ip": client_ip,
+                },
+                created_at=now,
+            )
+        )
+        try:
+            db.commit()
+        except IntegrityError as exc:
+            db.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An account with this email address already exists.",
+            ) from exc
+
+        db.refresh(analyst)
+        return analyst
 
 
 def authenticate_analyst(
@@ -122,10 +261,14 @@ def authenticate_analyst(
     password: str,
     client_ip: str | None = None,
 ) -> tuple[AnalystUser, AnalystSession, str]:
-    """Verify analyst credentials, handle lockouts safely, and issue a tracked JWT session."""
-    norm_username = username.strip().lower()
+    """Verify analyst credentials (username or email), handle lockouts, and issue a JWT session."""
+    norm_identifier = username.strip().lower()
     now = datetime.now(timezone.utc)
-    analyst = db.scalar(select(AnalystUser).where(AnalystUser.username == norm_username))
+    analyst = db.scalar(
+        select(AnalystUser).where(
+            or_(AnalystUser.username == norm_identifier, AnalystUser.email == norm_identifier)
+        )
+    )
 
     if analyst is None:
         # Constant-time mitigation: always run Argon2 verification even when user is absent.
@@ -134,9 +277,9 @@ def authenticate_analyst(
             AuditLog(
                 audit_id=str(uuid.uuid4()),
                 entity_type="auth",
-                entity_id=norm_username or "unknown",
+                entity_id=norm_identifier or "unknown",
                 action="login_failed",
-                actor=norm_username or "anonymous",
+                actor=norm_identifier or "anonymous",
                 details={"reason": "invalid_credentials", "client_ip": client_ip},
                 created_at=now,
             )

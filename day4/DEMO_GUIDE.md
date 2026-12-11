@@ -8,7 +8,7 @@ Use this 13-step walkthrough after installation to inspect all detection, invest
 
 1. Open `http://127.0.0.1:8000` (or the custom `APP_PORT` printed by setup).
 2. Confirm the status pill on the login screen reads **API: Connected**.
-3. Enter your analyst username (`soc_analyst` by default) and password configured during installation, then click **Sign In**.
+3. Enter your email or username (`soc_analyst` by default, or click **Create Account** to register a new team member) and password, then click **Sign In to SOC Console**.
 4. **Expected result:** Backend issues a signed `HttpOnly` JWT session cookie (`sentineldesk_session`), records an `AuditLog` event, and routes you to the **Dashboard**.
 
 ---

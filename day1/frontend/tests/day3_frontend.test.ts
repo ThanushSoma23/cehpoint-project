@@ -2,6 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 
 import { buildUrl, getDailyReportDownloadUrl } from '../src/api/client.ts'
+import {
+  validateLoginIdentifier,
+  validateRegistrationForm,
+  validateRegistrationPassword,
+} from '../src/utils/authValidation.ts'
 import { formatDuration, formatUtcTimestamp, severityRank } from '../src/utils/format.ts'
 
 test('buildUrl constructs clean query strings and skips empty parameters', () => {
@@ -35,4 +40,37 @@ test('format helpers normalize timestamps, durations, and severity ordering', ()
   assert.ok(severityRank('critical') < severityRank('high'))
   assert.ok(severityRank('high') < severityRank('medium'))
   assert.ok(severityRank('medium') < severityRank('low'))
+})
+
+test('auth validation supports email or username login and enforces strong registration rules', () => {
+  assert.equal(validateLoginIdentifier('soc_analyst'), null)
+  assert.equal(validateLoginIdentifier('maya.lin@company.com'), null)
+  assert.notEqual(validateLoginIdentifier('a'), null)
+  assert.notEqual(validateLoginIdentifier('bad@'), null)
+
+  assert.notEqual(validateRegistrationPassword('short'), null)
+  assert.notEqual(validateRegistrationPassword('alllowercase123!'), null)
+  assert.notEqual(validateRegistrationPassword('ALLUPPERCASE123!'), null)
+  assert.notEqual(validateRegistrationPassword('NoDigitsPresent!'), null)
+  assert.notEqual(validateRegistrationPassword('NoSymbolsPresent123'), null)
+  assert.equal(validateRegistrationPassword('SentinelDesk-RegPass-2026!'), null)
+
+  assert.notEqual(
+    validateRegistrationForm({
+      fullName: 'Maya Lin',
+      email: 'maya.lin@company.com',
+      password: 'SentinelDesk-RegPass-2026!',
+      confirmPassword: 'Different-Password-2026!',
+    }),
+    null,
+  )
+  assert.equal(
+    validateRegistrationForm({
+      fullName: 'Maya Lin',
+      email: 'maya.lin@company.com',
+      password: 'SentinelDesk-RegPass-2026!',
+      confirmPassword: 'SentinelDesk-RegPass-2026!',
+    }),
+    null,
+  )
 })

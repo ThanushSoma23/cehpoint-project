@@ -17,6 +17,7 @@ import { CaseDetailPage } from './pages/CaseDetailPage'
 import { CasesPage } from './pages/CasesPage'
 import { DashboardPage } from './pages/DashboardPage'
 import { LoginPage } from './pages/LoginPage'
+import { RegisterPage } from './pages/RegisterPage'
 import { ReportsPage } from './pages/ReportsPage'
 import { SystemHealthPage } from './pages/SystemHealthPage'
 import type { AnalystProfile } from './types/soc'
@@ -96,6 +97,10 @@ function App() {
   const [globalSearchNonce, setGlobalSearchNonce] = useState(0)
   const [analyst, setAnalyst] = useState<AnalystProfile | null>(null)
   const [authChecking, setAuthChecking] = useState(true)
+  const [authView, setAuthView] = useState<'login' | 'register'>(() =>
+    window.location.hash.replace(/^#\/?/, '') === 'register' ? 'register' : 'login',
+  )
+  const [prefillIdentifier, setPrefillIdentifier] = useState('')
   const [sessionNotice, setSessionNotice] = useState<string | null>(null)
 
   const healthFetcher = useCallback((signal: AbortSignal) => fetchSystemHealth(signal), [])
@@ -147,6 +152,12 @@ function App() {
 
   useEffect(() => {
     const onHashChange = () => {
+      const cleaned = window.location.hash.replace(/^#\/?/, '')
+      if (cleaned === 'register') {
+        setAuthView('register')
+      } else if (cleaned === 'login') {
+        setAuthView('login')
+      }
       const next = parseHashRoute(window.location.hash)
       setRoute(next)
       if (next.page === 'alert-detail') {
@@ -195,15 +206,46 @@ function App() {
   }
 
   if (!analyst) {
+    if (authView === 'register') {
+      return (
+        <RegisterPage
+          health={health}
+          healthError={healthErrorObj !== null}
+          onRegistered={(resp) => {
+            setPrefillIdentifier(resp.analyst.email || resp.analyst.username)
+            setSessionNotice(resp.message)
+            setAuthView('login')
+            window.location.hash = '#/login'
+          }}
+          onNavigateLogin={() => {
+            setAuthView('login')
+            window.location.hash = '#/login'
+          }}
+        />
+      )
+    }
+
     return (
       <LoginPage
+        key={prefillIdentifier || 'default-login'}
         health={health}
         healthError={healthErrorObj !== null}
+        initialIdentifier={prefillIdentifier}
         sessionNotice={sessionNotice}
         onAuthenticated={(loggedInAnalyst) => {
           setAnalyst(loggedInAnalyst)
           setSessionNotice(null)
+          setPrefillIdentifier('')
+          setAuthView('login')
+          if (window.location.hash === '#/login' || window.location.hash === '#/register') {
+            window.location.hash = '#/dashboard'
+          }
           reloadHealth()
+        }}
+        onNavigateRegister={() => {
+          setSessionNotice(null)
+          setAuthView('register')
+          window.location.hash = '#/register'
         }}
       />
     )

@@ -381,7 +381,7 @@ if ([int]$countJson.analyst_count -gt 0) {
         if ($LASTEXITCODE -ne 0) { Fail-Setup "Failed to create initial analyst account." }
         Write-Host "Created initial analyst '$AnalystUser' from SENTINELDESK_ADMIN_PASSWORD."
     } elseif (-not $NonInteractive -and [Environment]::UserInteractive) {
-        Write-Host "No analyst account exists yet. Enter a password (min 12 chars) for '$AnalystUser', or press Enter to generate a secure random one-time password."
+        Write-Host "No analyst account exists yet. Enter a strong password (min 12 chars with upper, lower, digit, and symbol) for '$AnalystUser', or press Enter to generate one:"
         $sec1 = Read-Host "Password for '$AnalystUser'" -AsSecureString
         if ($sec1.Length -eq 0) {
             $createJson = (Invoke-Native { docker compose --env-file $EnvFile exec -T app python -m app.auth.cli create-analyst --username $AnalystUser --role admin --generate-if-missing --if-no-analysts }) | ConvertFrom-Json
